@@ -9,7 +9,7 @@
 <body>
   <div id="menu">
     <h1>AMBOX</h1>
-    <p class="tagline">Open-World FPS Multiplayer</p>
+    <p class="tagline">Open-World FPS • Ragdoll • Multiplayer</p>
     <input id="playerName" placeholder="Nama kamu" maxlength="16">
     <button id="btnLocal">Main Lokal</button>
     <button id="btnOnline">Main Online</button>
@@ -19,12 +19,18 @@
   <div id="hud" class="hidden">
     <div id="money">$0</div>
     <div id="hp">HP 100</div>
+    <div id="ammo">🔫 30 / 120</div>
+    <div id="wanted">⭐ 0</div>
     <div id="players">Pemain: 1</div>
   </div>
 
+  <button id="btn-wanted-test" class="hidden">⭐ Test Wanted</button>
   <div id="mission-bar" class="hidden">Misi: -</div>
-  <canvas id="minimap" width="140" height="140" class="hidden"></canvas>
+  <canvas id="minimap" width="150" height="150" class="hidden"></canvas>
   <div id="hint" class="hidden"></div>
+  <div id="damage-vignette"></div>
+  <div id="death-overlay" class="hidden">💀 TERTEMBAK</div>
+
   <div id="crosshair" class="hidden">
     <div class="ch-dot"></div>
     <div class="ch-line ch-top"></div>
@@ -38,9 +44,14 @@
       <div id="joystick-knob"></div>
     </div>
     <div id="action-buttons">
-      <button id="btn-jump" class="action-btn small">⤒</button>
-      <button id="btn-vehicle" class="action-btn small">🚗</button>
-      <button id="btn-shoot" class="action-btn big">🔫</button>
+      <div class="btn-row">
+        <button id="btn-vehicle" class="action-btn small">🚗</button>
+        <button id="btn-reload" class="action-btn small">↻</button>
+      </div>
+      <div class="btn-row">
+        <button id="btn-jump" class="action-btn small">⤒</button>
+        <button id="btn-shoot" class="action-btn big">🔫</button>
+      </div>
     </div>
   </div>
 
