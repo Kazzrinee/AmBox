@@ -21,35 +21,30 @@ io.on('connection', (socket) => {
   socket.emit('init', { id: socket.id, players: [...players.entries()] });
   socket.broadcast.emit('playerJoin', [socket.id, players.get(socket.id)]);
 
-  socket.on('move', (data) => {
+  socket.on('move', data => {
     const p = players.get(socket.id);
     if (!p) return;
     p.x = data.x; p.y = data.y; p.z = data.z;
-    p.yaw = data.yaw || 0;
-    p.inVehicle = !!data.inVehicle;
+    p.yaw = data.yaw || 0; p.inVehicle = !!data.inVehicle;
     socket.broadcast.emit('playerMove', [socket.id, data]);
   });
 
-  socket.on('shoot', (data) => {
-    socket.broadcast.emit('playerShoot', [socket.id, data]);
-  });
+  socket.on('shoot', data => socket.broadcast.emit('playerShoot', [socket.id, data]));
 
-  socket.on('hit', (data) => {
+  socket.on('hit', data => {
     const target = players.get(data.targetId);
-    if (target) {
-      target.hp -= data.damage;
-      io.to(data.targetId).emit('takeDamage', {
-        from: socket.id, damage: data.damage, hp: target.hp
-      });
-      if (target.hp <= 0) {
-        target.hp = 100;
-        target.x = 0; target.y = 0; target.z = 0;
-        io.emit('playerDied', { id: data.targetId, killer: socket.id });
-      }
+    if (!target) return;
+    target.hp -= data.damage;
+    io.to(data.targetId).emit('takeDamage', {
+      from: socket.id, damage: data.damage, hp: target.hp
+    });
+    if (target.hp <= 0) {
+      target.hp = 100; target.x = 0; target.y = 0; target.z = 0;
+      io.emit('playerDied', { id: data.targetId, killer: socket.id });
     }
   });
 
-  socket.on('missionComplete', (missionId) => {
+  socket.on('missionComplete', missionId => {
     io.emit('missionDone', { id: socket.id, missionId });
   });
 
