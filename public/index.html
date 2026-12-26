@@ -3,46 +3,166 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Ambox</title>
-  <link rel="icon" href="./logo.png" type="image/png">
-  <link rel="stylesheet" href="./style.css">
+  <title>AMBOX — Open World FPS</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="menu">
-    <div class="logo-wrap">
-      <img id="game-logo" src="./logo.png" alt="Ambox Logo">
-      <h1 id="logo-fallback">AMBOX</h1>
+  <!-- MENU UTAMA DENGAN DIORAMA 3D SENJA SEPERTI FOTO -->
+  <canvas id="menu-canvas"></canvas>
+
+  <div id="menu" class="overlay">
+    <div class="menu-top">
+      <div class="logo-wrap">
+        <h1 class="ambox-logo">AMBOX</h1>
+      </div>
+      <p class="tagline">OPEN WORLD • FIRST PERSON • SANDBOX MULTIPLAYER</p>
     </div>
-    <p class="tagline">OPEN-WORLD FPS • RAGDOLL • MULTIPLAYER</p>
-    <input id="playerName" placeholder="Nama kamu" maxlength="16">
-    <button id="btnLocal">MAIN LOKAL</button>
-    <button id="btnOnline">MAIN ONLINE</button>
-    <p id="menu-status"></p>
+
+    <div id="menu-status" class="status-pill"></div>
+
+    <div class="menu-buttons">
+      <button id="btnLocal" class="btn-primary">MAIN LOKAL (OFFLINE)</button>
+      <button id="btnMultiplayer" class="btn-accent">MULTIPLAYER & SERVER</button>
+      <button id="btnProfile" class="btn-secondary">PROFIL, TEMAN & PROYEK</button>
+    </div>
+
+    <div class="profile-mini" id="menu-profile-mini">
+      Belum login • Guest
+    </div>
   </div>
 
+  <!-- MODAL PROFIL / AKUN / TEMAN / PROYEK -->
+  <div id="modal-profile" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>PROFIL & TEMAN</h2>
+        <button class="close-btn" data-close="modal-profile">✕</button>
+      </div>
+
+      <div id="auth-box">
+        <div class="row">
+          <input id="authUser" placeholder="Username (3-16 huruf)" maxlength="16">
+          <input id="authPass" type="password" placeholder="Password" maxlength="32">
+        </div>
+        <div class="row">
+          <button id="btnLogin" class="btn-primary">LOGIN</button>
+          <button id="btnRegister" class="btn-accent">DAFTAR AKUN</button>
+          <button id="btnGuest" class="btn-secondary">GUEST LOKAL</button>
+        </div>
+        <p class="hint-text">Akun menyimpan proyek dasar, kode teman, uang, dan server dunia kamu.</p>
+      </div>
+
+      <div id="user-panel" class="hidden">
+        <div class="code-card">
+          <div>
+            <span class="label">KODE TEMAN KAMU</span>
+            <div id="myFriendCode" class="friend-code">AMB-000000</div>
+          </div>
+          <button id="btnCopyCode" class="btn-small">SALIN KODE</button>
+        </div>
+
+        <div class="stats-grid">
+          <div><span>Uang</span><strong id="profMoney">$0</strong></div>
+          <div><span>Kills</span><strong id="profKills">0</strong></div>
+          <div><span>Misi</span><strong id="profMissions">0</strong></div>
+          <div><span>Rank</span><strong id="profRank">Pemula</strong></div>
+        </div>
+
+        <div class="section-title">TAMBAH TEMAN VIA KODE</div>
+        <div class="row">
+          <input id="friendCodeInput" placeholder="Contoh: AMB-7X4K9" maxlength="12">
+          <button id="btnAddFriend" class="btn-accent">TAMBAH</button>
+        </div>
+        <div id="friendFeedback" class="hint-text"></div>
+
+        <div class="section-title">DAFTAR TEMAN</div>
+        <div id="friendsList" class="friends-list"></div>
+
+        <div class="section-title">PROYEK DASAR & DUNIA PRIBADI</div>
+        <div class="project-box">
+          <label>Nama Dunia / Proyek</label>
+          <input id="worldNameInput" value="Basis Ambox Senja">
+          <label>Seed Dunia (0-99999)</label>
+          <input id="worldSeedInput" type="number" value="1337">
+          <label>Suasana</label>
+          <select id="worldTimeSelect">
+            <option value="sunset">Senja Ungu-Oranye (Foto Logo)</option>
+            <option value="noon">Siang Cerah</option>
+            <option value="night">Malam Neon</option>
+          </select>
+          <label>Kepadatan Gedung (0-100)</label>
+          <input id="worldDensityInput" type="range" min="20" max="100" value="70">
+          <label>Lokasi Base Pengguna</label>
+          <div class="row">
+            <input id="baseXInput" type="number" value="0" placeholder="X">
+            <input id="baseZInput" type="number" value="-20" placeholder="Z">
+          </div>
+          <div class="row">
+            <button id="btnSaveProject" class="btn-primary">SIMPAN PROYEK DASAR</button>
+            <button id="btnLogout" class="btn-secondary">LOGOUT</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL MULTIPLAYER & CUSTOM SERVER -->
+  <div id="modal-multi" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>MULTIPLAYER & SERVER DUNIA</h2>
+        <button class="close-btn" data-close="modal-multi">✕</button>
+      </div>
+
+      <div class="server-create">
+        <div class="section-title">BUAT SERVER DUNIA SENDIRI</div>
+        <div class="row">
+          <input id="srvName" placeholder="Nama Server (mis: Kota Senja Kazz)" maxlength="24">
+          <input id="srvPass" placeholder="Sandi (opsional)" maxlength="16">
+        </div>
+        <div class="row">
+          <button id="btnCreateServer" class="btn-accent">BUAT & MASUK SERVER</button>
+          <button id="btnUseMyProject" class="btn-small">PAKAI PROYEK DASAR SAYA</button>
+        </div>
+        <p class="hint-text">Server akan memakai seed, suasana, dan lokasi base dari proyek dasar kamu (atau default).</p>
+      </div>
+
+      <div class="section-title">SERVER AKTIF (GABUNG TEMAN)</div>
+      <div id="serverList" class="server-list"></div>
+
+      <div class="row">
+        <button id="btnRefreshServers" class="btn-small">REFRESH SERVER</button>
+        <input id="backendUrlInput" placeholder="URL Backend Render (opsional)">
+        <button id="btnSetBackend" class="btn-small">SIMPAN URL</button>
+      </div>
+      <div id="multiStatus" class="hint-text"></div>
+    </div>
+  </div>
+
+  <!-- HUD GAME -->
   <div id="hud" class="hidden">
     <div id="money">$0</div>
     <div id="hp">HP 100</div>
     <div id="ammo">🔫 30 / 120</div>
     <div id="wanted">⭐ 0</div>
     <div id="players">Pemain: 1</div>
-    <div id="fps">60 FPS</div>
+    <div id="serverInfo" class="server-tag">Lokal</div>
   </div>
 
-  <div id="top-buttons" class="hidden">
-    <button id="btn-wanted-test">⭐ Wanted</button>
-    <button id="btn-ads-toggle">🎯 ADS</button>
-  </div>
-
+  <button id="btn-wanted-test" class="hidden">⭐ Wanted</button>
   <div id="mission-bar" class="hidden">Misi: -</div>
-  <div id="notif-area" class="hidden"></div>
-  <canvas id="minimap" width="154" height="154" class="hidden"></canvas>
+  <canvas id="minimap" width="150" height="150" class="hidden"></canvas>
   <div id="hint" class="hidden"></div>
   <div id="damage-vignette"></div>
-  <div id="damage-arrow"></div>
-  <div id="death-overlay" class="hidden">
-    <span>💀 TERTEMBAK</span>
-    <small>Respawn dalam 2 detik...</small>
+  <div id="death-overlay" class="hidden">💀 TERTEMBAK — RESPAWN...</div>
+
+  <!-- CHAT IN-GAME ONLINE -->
+  <div id="chat-panel" class="hidden">
+    <div id="chat-log"></div>
+    <div class="chat-row">
+      <input id="chat-input" placeholder="Ketik chat..." maxlength="80">
+      <button id="btn-chat-send">➤</button>
+    </div>
   </div>
 
   <div id="crosshair" class="hidden">
@@ -51,19 +171,17 @@
     <div class="ch-line ch-bottom"></div>
     <div class="ch-line ch-left"></div>
     <div class="ch-line ch-right"></div>
-    <div id="hitmarker">✕</div>
   </div>
 
+  <!-- TOUCH CONTROLS MOBILE -->
   <div id="touch-controls" class="hidden">
     <div id="joystick-base">
-      <div id="joystick-ring"></div>
       <div id="joystick-knob"></div>
     </div>
     <div id="action-buttons">
       <div class="btn-row">
-        <button id="btn-ads" class="action-btn small">🎯</button>
-        <button id="btn-reload" class="action-btn small">↻</button>
         <button id="btn-vehicle" class="action-btn small">🚗</button>
+        <button id="btn-reload" class="action-btn small">↻</button>
       </div>
       <div class="btn-row">
         <button id="btn-jump" class="action-btn small">⤒</button>
