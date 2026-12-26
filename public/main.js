@@ -932,4 +932,341 @@ function drawMinimap() {
 
   // Player dot
   ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.arc(w / 2, h / 2, 4, 0, Math.PI * 2);
+  ctx.beginPath(); ctx.arc(w / 2, h / 2, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke();
+}
+
+// ============ MULTIPLAYER ============
+async function connectOnline() {
+  const statusEl = document.getElementById('menu-status');
+  try {
+    statusEl.textContent = 'Memuat socket.io...';
+    const mod = await import('https://cdn.socket.io/4.7.5/socket.io.esm.min.js');
+    const io = mod.io;
+    if (!io) throw new Error('io tidak ditemukan');
+
+    statusEl.textContent = 'Menghubungkan...';
+    socket = io(BACKEND_URL, { transports: ['websocket'] });
+
+    socket.on('connect', () => {
+      console.log('Terhubung:', socket.id);
+      statusEl.textContent = '✅ Terhubung';
+      setTimeout(() => statusEl.textContent = '', 1500);
+    });
+
+    socket.on('connect_error', (err) => {
+      statusEl.textContent = '❌ Gagal: ' + err.message;
+    });
+
+    socket.on('init', ({ id, players }) => {
+      players.forEach(([pid, data]) => {
+        if (pid !== socket.id) createRemotePlayer(pid, data);
+      });
+    });
+
+    socket.on('playerJoin', ([id, data]) => {
+      if (id !== socket.id) createRemotePlayer(id, data);
+    });
+
+    socket.on('playerMove', ([id, data]) => {
+      const rp = remotePlayers.get(id);
+      if (rp) {
+        rp.target.set(data.x, data.y, data.z);
+        rp.targetYaw = data.yaw || 0;
+      }
+    });
+
+    socket.on('playerLeave', (id) => {
+      const rp = remotePlayers.get(id);
+      if (rp) {
+        scene.remove(rp.group);
+        remotePlayers.delete(id);
+      }
+    });
+
+    socket.on('playerShoot', ([id, data]) => {
+      const bullet = new THREE.Mesh(
+        new THREE.SphereGeometry(0.08, 6, 6),
+        new THREE.MeshBasicMaterial({ color: 0xff6600 })
+      );
+      bullet.position.set(data.x, data.y, data.z);
+      scene.add(bullet);
+      bullets.push({
+        mesh: bullet,
+        velocity: new THREE.Vector3(data.dx, data.dy, data.dz).multiplyScalar(90),
+        life: 1.5
+      });
+    });
+
+    socket.on('takeDamage', ({ hp: newHp }) => {
+      hp = newHp;
+      updateHUD(`💥 Kena tembak! HP ${Math.round(hp)}`);
+      if (hp <= 0) {
+        hp = 100;
+        localModel.position.set(0, 0, 0);
+      }
+    });
+
+    socket.on('playerDied', ({ id }) => {
+      if (id === socket.id) updateHUD('💀 Kamu ditembak! Respawn.');
+    });
+  } catch (err) {
+    console.error('connectOnline error:', err);
+    statusEl.textContent = '❌ ' + err.message + ' — pakai Mode Lokal';
+  }
+}
+
+// ============ TOUCH SETUP ============
+function setupTouchControls() {
+  const controls = document.getElementById('touch-controls');
+  controls.classList.remove('hidden');
+
+  const joyBase = document.getElementById('joystick-base');
+  const joyKnob = document.getElementById('joystick-knob');
+  let joyPointerId = null;
+  let joyCenterX = 0, joyCenterY = 0;
+
+  function updateJoy(clientX, clientY) {
+    let dx = clientX - joyCenterX;
+    let dy = clientY - joyCenterY;
+    const maxR = 45;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = dx / dist * maxR;
+      dy = dy / dist * maxR;
+    }
+    joyVec.x = dx / maxR;
+    joyVec.y = -dy / maxR;
+    joyKnob.style.transform =
+      `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  }
+
+  joyBase.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    joyPointerId = e.pointerId;
+    joyBase.setPointerCapture(e.pointerId);
+    const rect = joyBase.getBoundingClientRect();
+    joyCenterX = rect.left + rect.width / 2;
+    joyCenterY = rect.top + rect.height / 2;
+    updateJoy(e.clientX, e.clientY);
+  });
+
+  joyBase.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    e.preventDefault();
+    updateJoy(e.clientX, e.clientY);
+  });
+
+  const resetJoy = (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    joyPointerId = null;
+    joyVec.x = 0; joyVec.y = 0;
+    joyKnob.style.transform = 'translate(-50%, -50%)';
+  };
+  joyBase.addEventListener('pointerup', resetJoy);
+  joyBase.addEventListener('pointercancel', resetJoy);
+
+  const btnShoot = document.getElementById('btn-shoot');
+  btnShoot.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    touchShoot = true;
+    btnShoot.setPointerCapture(e.pointerId);
+  });
+  btnShoot.addEventListener('pointerup', () => touchShoot = false);
+  btnShoot.addEventListener('pointercancel', () => touchShoot = false);
+
+  const btnVehicle = document.getElementById('btn-vehicle');
+  btnVehicle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (inVehicle) exitVehicle();
+    else if (nearVehicle) enterVehicle(nearVehicle);
+  });
+
+  const btnJump = document.getElementById('btn-jump');
+  btnJump.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (localPlayer && localPlayer.onGround && !inVehicle) {
+      localPlayer.velocity.y = 8;
+      localPlayer.onGround = false;
+    }
+  });
+
+  // Look area = canvas
+  let lookPointerId = null;
+  let lookLastX = 0, lookLastY = 0;
+
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    e.preventDefault();
+    lookPointerId = e.pointerId;
+    lookLastX = e.clientX;
+    lookLastY = e.clientY;
+    renderer.domElement.setPointerCapture(e.pointerId);
+  });
+
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== lookPointerId) return;
+    e.preventDefault();
+    const dx = e.clientX - lookLastX;
+    const dy = e.clientY - lookLastY;
+    lookLastX = e.clientX;
+    lookLastY = e.clientY;
+    yaw -= dx * 0.005;
+    pitch -= dy * 0.005;
+    pitch = Math.max(-1.55, Math.min(1.55, pitch));
+  });
+
+  const endLook = (e) => {
+    if (e.pointerId === lookPointerId) lookPointerId = null;
+  };
+  renderer.domElement.addEventListener('pointerup', endLook);
+  renderer.domElement.addEventListener('pointercancel', endLook);
+}
+
+// ============ UPDATE PLAYER (FP) ============
+function updatePlayer(dt) {
+  let fwdInput = joyVec.y;
+  let strafeInput = joyVec.x;
+
+  if (!isTouchDevice) {
+    if (keys['w']) fwdInput = 1;
+    else if (keys['s']) fwdInput = -1;
+    if (keys['d']) strafeInput = 1;
+    else if (keys['a']) strafeInput = -1;
+  }
+
+  const inputMag = Math.hypot(fwdInput, strafeInput);
+  if (inputMag > 0.01) {
+    const normFwd = fwdInput / inputMag;
+    const normStrafe = strafeInput / inputMag;
+    const speed = localPlayer.speed * Math.min(1, inputMag) * dt;
+
+    const forwardX = -Math.sin(yaw);
+    const forwardZ = -Math.cos(yaw);
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+
+    localModel.position.x += (forwardX * normFwd + rightX * normStrafe) * speed;
+    localModel.position.z += (forwardZ * normFwd + rightZ * normStrafe) * speed;
+
+    playerBob += dt * 10 * Math.min(1, inputMag);
+  } else {
+    playerBob = 0;
+  }
+
+  // Facing = yaw
+  localModel.rotation.y = yaw;
+
+  // Jump
+  if (keys[' '] && localPlayer.onGround) {
+    localPlayer.velocity.y = 8;
+    localPlayer.onGround = false;
+  }
+
+  // Gravity
+  localPlayer.velocity.y -= 25 * dt;
+  localModel.position.y += localPlayer.velocity.y * dt;
+  if (localModel.position.y <= 0) {
+    localModel.position.y = 0;
+    localPlayer.velocity.y = 0;
+    localPlayer.onGround = true;
+  }
+
+  // Clamp
+  localModel.position.x = THREE.MathUtils.clamp(localModel.position.x, -490, 490);
+  localModel.position.z = THREE.MathUtils.clamp(localModel.position.z, -490, 490);
+
+  // Camera at eye
+  const bobY = Math.abs(Math.sin(playerBob)) * 0.04;
+  camera.position.set(
+    localModel.position.x,
+    localModel.position.y + 1.7 + bobY,
+    localModel.position.z
+  );
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = yaw;
+  camera.rotation.x = pitch;
+
+  // Gun bob
+  if (gunGroup && gunGroup.visible) {
+    const gb = Math.sin(playerBob) * 0.008;
+    const gb2 = Math.abs(Math.sin(playerBob)) * 0.006;
+    gunGroup.position.set(gb, -gb2, 0);
+  }
+
+  // Shoot
+  if ((mouseDown || touchShoot) && !inVehicle) shoot();
+
+  // Sync
+  if (mode === 'online' && socket && socket.connected) {
+    socket.emit('move', {
+      x: localModel.position.x, y: localModel.position.y, z: localModel.position.z,
+      yaw: yaw, inVehicle: false
+    });
+  }
+}
+
+function updateRemotePlayers(dt) {
+  remotePlayers.forEach((rp) => {
+    rp.current.lerp(rp.target, Math.min(1, dt * 12));
+    rp.group.position.copy(rp.current);
+    rp.group.rotation.y = rp.targetYaw;
+  });
+}
+
+// ============ ANIMATE ============
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+
+  if (inVehicle) {
+    updateVehicle(dt);
+  } else {
+    updatePlayer(dt);
+    nearVehicle = findNearVehicle();
+  }
+
+  updateRemotePlayers(dt);
+  updateNPCs(dt);
+  updateWanted(dt);
+  updateBullets(dt);
+  checkMission();
+  drawMinimap();
+  updateHUD();
+
+  renderer.render(scene, camera);
+}
+
+// ============ START ============
+function startGame(onlineMode) {
+  isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+
+  document.getElementById('menu').classList.add('hidden');
+  document.getElementById('hud').classList.remove('hidden');
+  document.getElementById('mission-bar').classList.remove('hidden');
+  document.getElementById('minimap').classList.remove('hidden');
+  document.getElementById('hint').classList.remove('hidden');
+  document.getElementById('crosshair').classList.remove('hidden');
+
+  mode = onlineMode ? 'online' : 'local';
+  initThree();
+  startMission(0);
+
+  if (isTouchDevice) setupTouchControls();
+
+  // Face mission 1
+  const m1 = MISSIONS[0].target;
+  const d1 = Math.hypot(m1.x, m1.z);
+  yaw = Math.atan2(-m1.x / d1, -m1.z / d1);
+  pitch = 0;
+
+  if (onlineMode) connectOnline();
+  updateHUD();
+
+  animate();
+}
+
+document.getElementById('btnLocal').addEventListener('click', () => startGame(false));
+document.getElementById('btnOnline').addEventListener('click', () => startGame(true));
+
+console.log('Ambox FP loaded ✅');
