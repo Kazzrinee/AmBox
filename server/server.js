@@ -16,7 +16,7 @@ io.on('connection', (socket) => {
   const name = 'Player' + Math.floor(Math.random() * 900 + 100);
   players.set(socket.id, {
     x: 0, y: 0, z: 0, rotY: 0, name, hp: 100,
-    inVehicle: false, vehicleIdx: null, wanted: 0
+    inVehicle: false, vehicleIdx: null
   });
 
   socket.emit('init', { id: socket.id, players: [...players.entries()] });
@@ -37,7 +37,6 @@ io.on('connection', (socket) => {
   });
 
   socket.on('hit', (data) => {
-    // data: { targetId, damage }
     const target = players.get(data.targetId);
     if (target) {
       target.hp -= data.damage;
