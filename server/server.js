@@ -15,8 +15,7 @@ const players = new Map();
 io.on('connection', (socket) => {
   const name = 'Player' + Math.floor(Math.random() * 900 + 100);
   players.set(socket.id, {
-    x: 0, y: 0, z: 0, rotY: 0, name, hp: 100,
-    inVehicle: false, vehicleIdx: null
+    x: 0, y: 0, z: 0, yaw: 0, name, hp: 100, inVehicle: false
   });
 
   socket.emit('init', { id: socket.id, players: [...players.entries()] });
@@ -26,9 +25,8 @@ io.on('connection', (socket) => {
     const p = players.get(socket.id);
     if (!p) return;
     p.x = data.x; p.y = data.y; p.z = data.z;
-    p.rotY = data.rotY || 0;
+    p.yaw = data.yaw || 0;
     p.inVehicle = !!data.inVehicle;
-    p.vehicleIdx = data.vehicleIdx ?? null;
     socket.broadcast.emit('playerMove', [socket.id, data]);
   });
 
