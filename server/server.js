@@ -13,7 +13,7 @@ const io = new Server(httpServer, {
 const players = new Map();
 
 io.on('connection', (socket) => {
-  const name = 'Player' + Math.floor(Math.random() * 900 + 100);
+  const name = (socket.handshake.query.name || 'Player').slice(0, 16);
   players.set(socket.id, {
     x: 0, y: 0, z: 0, yaw: 0, name, hp: 100, inVehicle: false
   });
@@ -25,11 +25,14 @@ io.on('connection', (socket) => {
     const p = players.get(socket.id);
     if (!p) return;
     p.x = data.x; p.y = data.y; p.z = data.z;
-    p.yaw = data.yaw || 0; p.inVehicle = !!data.inVehicle;
+    p.yaw = data.yaw || 0;
+    p.inVehicle = !!data.inVehicle;
     socket.broadcast.emit('playerMove', [socket.id, data]);
   });
 
-  socket.on('shoot', data => socket.broadcast.emit('playerShoot', [socket.id, data]));
+  socket.on('shoot', data => {
+    socket.broadcast.emit('playerShoot', [socket.id, data]);
+  });
 
   socket.on('hit', data => {
     const target = players.get(data.targetId);
@@ -39,8 +42,18 @@ io.on('connection', (socket) => {
       from: socket.id, damage: data.damage, hp: target.hp
     });
     if (target.hp <= 0) {
-      target.hp = 100; target.x = 0; target.y = 0; target.z = 0;
-      io.emit('playerDied', { id: data.targetId, killer: socket.id });
+      const killer = players.get(socket.id);
+      const dir = killer
+        ? { x: target.x - killer.x, y: 0, z: target.z - killer.z }
+        : { x: 0, y: 0, z: 1 };
+      io.emit('playerDied', { id: data.targetId, killer: socket.id, dir });
+      target.hp = 100;
+      target.x = 0; target.y = 0; target.z = 0;
+      setTimeout(() => {
+        if (players.has(data.targetId)) {
+          io.emit('playerRespawn', [data.targetId, { ...target }]);
+        }
+      }, 2200);
     }
   });
 
