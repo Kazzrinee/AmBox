@@ -3,12 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OpenWorld GTA-style</title>
+  <title>Ambox</title>
+  <meta name="description" content="Ambox — open-world 3D multiplayer game di browser">
+  <meta property="og:title" content="Ambox">
+  <meta property="og:description" content="Open-world 3D multiplayer di browser">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div id="menu">
-    <h1>OPEN WORLD</h1>
+    <h1>AMBOX</h1>
+    <p class="tagline">Open-World 3D Multiplayer</p>
     <input id="playerName" placeholder="Nama kamu" maxlength="16">
     <button id="btnLocal">Main Lokal (Offline)</button>
     <button id="btnOnline">Main Online (Multiplayer)</button>
@@ -19,8 +24,13 @@
     <div id="money">$0</div>
     <div id="hp">HP: 100</div>
     <div id="players">Pemain: 1</div>
-    <div id="hint"></div>
+    <div id="weapon">🔫 Pistol (∞)</div>
   </div>
+
+  <canvas id="minimap" width="160" height="160"></canvas>
+
+  <div id="hint" class="hidden"></div>
+  <div id="crosshair" class="hidden">+</div>
 
   <script type="importmap">
   {
