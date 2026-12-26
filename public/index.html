@@ -2,11 +2,9 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Ambox</title>
   <meta name="description" content="Ambox — open-world 3D multiplayer game di browser">
-  <meta property="og:title" content="Ambox">
-  <meta property="og:description" content="Open-world 3D multiplayer di browser">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -17,6 +15,7 @@
     <input id="playerName" placeholder="Nama kamu" maxlength="16">
     <button id="btnLocal">Main Lokal (Offline)</button>
     <button id="btnOnline">Main Online (Multiplayer)</button>
+    <p id="menu-status"></p>
   </div>
 
   <div id="hud" class="hidden">
@@ -24,19 +23,31 @@
     <div id="money">$0</div>
     <div id="hp">HP: 100</div>
     <div id="players">Pemain: 1</div>
-    <div id="weapon">🔫 Pistol (∞)</div>
   </div>
 
-  <canvas id="minimap" width="160" height="160"></canvas>
-
+  <canvas id="minimap" width="160" height="160" class="hidden"></canvas>
   <div id="hint" class="hidden"></div>
   <div id="crosshair" class="hidden">+</div>
+
+  <!-- Touch controls (muncul di HP) -->
+  <div id="touch-controls" class="hidden">
+    <div id="joystick">
+      <button class="tc-btn" data-key="w">▲</button>
+      <button class="tc-btn" data-key="a">◀</button>
+      <button class="tc-btn" data-key="s">▼</button>
+      <button class="tc-btn" data-key="d">▶</button>
+    </div>
+    <div id="action-buttons">
+      <button id="btn-shoot">🔫</button>
+      <button id="btn-vehicle">🚗</button>
+      <button id="btn-jump">⤒</button>
+    </div>
+  </div>
 
   <script type="importmap">
   {
     "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-      "socket.io-client": "https://cdn.jsdelivr.net/npm/socket.io-client@4.7.5/build/esm/socket.io.esm.min.js"
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
     }
   }
   </script>
