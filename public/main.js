@@ -16,54 +16,50 @@ function showError(msg) {
   el.style.display = 'block';
 }
 
-// ============ KONFIGURASI ============
+// ============ KONFIG ============
 const BACKEND_URL = 'http://localhost:3000';
-// Production: ganti ke 'https://ambox-server.onrender.com'
 
 // ============ STATE ============
 let scene, camera, renderer, clock;
-let localPlayer, localModel;
+let localModel, localPlayer;
 let remotePlayers = new Map();
 let socket = null;
 let mode = 'local';
-let money = 0;
-let hp = 100;
+let money = 0, hp = 100;
 let currentMission = null;
 let missionMarkers = [];
 let keys = {};
-let vehicles = [];
-let nearVehicle = null;
-let inVehicle = null;
-let wantedLevel = 0;
-let wantedTimer = 0;
-let policeUnits = [];
-let npcs = [];
-let bullets = [];
+let vehicles = [], nearVehicle = null, inVehicle = null;
+let wantedLevel = 0, wantedTimer = 0, policeUnits = [];
+let npcs = [], bullets = [];
+let yaw = 0, pitch = 0;
 let mouseDown = false;
-let cameraAngle = 0;
 let minimapCtx;
 let audioCtx;
+let gunGroup, muzzleMesh;
 let isTouchDevice = false;
 let touchShoot = false;
+let joyVec = { x: 0, y: 0 };
+let joyActive = false;
+let playerBob = 0;
 
 // ============ INIT ============
 function initThree() {
-  console.log('initThree mulai...');
-
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87ceeb);
-  scene.fog = new THREE.Fog(0x87ceeb, 80, 400);
+  scene.fog = new THREE.Fog(0x87ceeb, 100, 450);
 
-  camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 2000);
-  camera.position.set(0, 8, 12);
+  camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 2000);
+  camera.rotation.order = 'YXZ';
 
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true });
   } catch (err) {
-    showError('WebGL tidak didukung browser kamu: ' + err.message);
+    showError('WebGL tidak didukung: ' + err.message);
     throw err;
   }
   renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -72,26 +68,28 @@ function initThree() {
   clock = new THREE.Clock();
   minimapCtx = document.getElementById('minimap').getContext('2d');
 
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-  sun.position.set(50, 100, 30);
+  const sun = new THREE.DirectionalLight(0xfff5e0, 2.5);
+  sun.position.set(80, 120, 60);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -150;
-  sun.shadow.camera.right = 150;
-  sun.shadow.camera.top = 150;
-  sun.shadow.camera.bottom = -150;
+  sun.shadow.camera.left = -120;
+  sun.shadow.camera.right = 120;
+  sun.shadow.camera.top = 120;
+  sun.shadow.camera.bottom = -120;
+  sun.shadow.camera.near = 0.5;
+  sun.shadow.camera.far = 500;
+  sun.shadow.bias = -0.0005;
   scene.add(sun);
+  scene.add(new THREE.HemisphereLight(0x87ceeb, 0x3a5f0b, 0.9));
 
-  scene.add(new THREE.HemisphereLight(0x87ceeb, 0x3a5f0b, 0.8));
-
-  console.log('Build world...');
   buildWorld();
-  console.log('Build player...');
   buildLocalPlayer();
-  console.log('Spawn vehicles...');
   spawnVehicles();
-  console.log('Spawn NPCs...');
   spawnNPCs();
+  buildGun();
+
+  localModel.visible = false;
+  scene.add(camera);
 
   window.addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -109,45 +107,47 @@ function initThree() {
   });
   window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
 
-  // Mouse
-  renderer.domElement.addEventListener('mousedown', e => {
-    if (e.button !== 0) return;
-    if (isTouchDevice) return;
-    if (document.pointerLockElement === renderer.domElement) {
-      mouseDown = true;
-    } else {
-      renderer.domElement.requestPointerLock?.();
-    }
-  });
-  renderer.domElement.addEventListener('mouseup', () => mouseDown = false);
-  renderer.domElement.addEventListener('mousemove', e => {
-    if (document.pointerLockElement === renderer.domElement) {
-      cameraAngle -= e.movementX * 0.002;
-    }
-  });
+  if (!isTouchDevice) {
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      if (document.pointerLockElement === renderer.domElement) {
+        if (e.button === 0) mouseDown = true;
+      } else {
+        renderer.domElement.requestPointerLock?.();
+      }
+    });
+    document.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'mouse' && e.button === 0) mouseDown = false;
+    });
+    document.addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement === renderer.domElement) {
+        yaw -= e.movementX * 0.002;
+        pitch -= e.movementY * 0.002;
+        pitch = Math.max(-1.55, Math.min(1.55, pitch));
+      }
+    });
+  }
 
-  // Audio
   try {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  } catch (e) { console.warn('Audio not available'); }
-
-  console.log('initThree selesai ✅');
+  } catch (e) { /* no audio */ }
 }
 
 // ============ AUDIO ============
 function playShot() {
   if (!audioCtx) return;
   try {
+    const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
-    osc.frequency.setValueAtTime(400, audioCtx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.1);
-    gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+    osc.frequency.setValueAtTime(500, now);
+    osc.frequency.exponentialRampToValueAtTime(60, now + 0.09);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
     gain.connect(audioCtx.destination);
-    osc.start();
-    osc.stop(audioCtx.currentTime + 0.15);
+    osc.start(now);
+    osc.stop(now + 0.12);
   } catch (e) { /* silent */ }
 }
 
@@ -158,17 +158,17 @@ function buildWorld() {
   const pos = groundGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
-    pos.setY(i, Math.sin(x * 0.05) * Math.cos(z * 0.05) * 3);
+    pos.setY(i, Math.sin(x * 0.05) * Math.cos(z * 0.05) * 2.5);
   }
   groundGeo.computeVertexNormals();
   const ground = new THREE.Mesh(
     groundGeo,
-    new THREE.MeshStandardMaterial({ color: 0x3a8e3a, roughness: 0.9 })
+    new THREE.MeshStandardMaterial({ color: 0x4a9e4a, roughness: 0.95 })
   );
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.8 });
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.85 });
   for (let i = -200; i <= 200; i += 40) {
     const r1 = new THREE.Mesh(new THREE.BoxGeometry(600, 0.2, 8), roadMat);
     r1.position.set(0, 0.15, i);
@@ -180,7 +180,7 @@ function buildWorld() {
     scene.add(r2);
   }
 
-  const colors = [0x8b4513, 0x696969, 0xa0522d, 0x708090, 0xcd853f];
+  const colors = [0x8b4513, 0x6b6b6b, 0xa0522d, 0x7a8a99, 0xcd853f, 0x996633];
   for (let i = 0; i < 80; i++) {
     const w = 8 + Math.random() * 10;
     const h = 10 + Math.random() * 40;
@@ -189,7 +189,7 @@ function buildWorld() {
       new THREE.BoxGeometry(w, h, d),
       new THREE.MeshStandardMaterial({
         color: colors[Math.floor(Math.random() * colors.length)],
-        roughness: 0.7
+        roughness: 0.75
       })
     );
     b.position.set(
@@ -205,7 +205,7 @@ function buildWorld() {
   for (let i = 0; i < 120; i++) {
     const x = (Math.random() - 0.5) * 800;
     const z = (Math.random() - 0.5) * 800;
-    if (Math.abs(x % 40) < 10 || Math.abs(z % 40) < 10) continue;
+    if (Math.abs(x % 40) < 12 || Math.abs(z % 40) < 12) continue;
     const trunk = new THREE.Mesh(
       new THREE.CylinderGeometry(0.3, 0.4, 3, 6),
       new THREE.MeshStandardMaterial({ color: 0x5c3317 })
@@ -215,7 +215,7 @@ function buildWorld() {
     scene.add(trunk);
     const leaves = new THREE.Mesh(
       new THREE.ConeGeometry(2, 4, 8),
-      new THREE.MeshStandardMaterial({ color: 0x228b22 })
+      new THREE.MeshStandardMaterial({ color: 0x2d7a2d })
     );
     leaves.position.set(x, 4.5, z);
     leaves.castShadow = true;
@@ -223,12 +223,12 @@ function buildWorld() {
   }
 }
 
-// ============ PLAYER ============
+// ============ PLAYER (hidden in FP) ============
 function buildLocalPlayer() {
   const group = new THREE.Group();
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(0.8, 1.2, 0.5),
-    new THREE.MeshStandardMaterial({ color: 0x2244aa, roughness: 0.6 })
+    new THREE.MeshStandardMaterial({ color: 0x2244aa })
   );
   body.position.y = 1.2;
   body.castShadow = true;
@@ -251,15 +251,69 @@ function buildLocalPlayer() {
   legR.position.x = 0.2;
   group.add(legR);
 
-  group.position.set(0, 0, 0);
   scene.add(group);
-
   localModel = group;
   localPlayer = {
-    group, velocity: new THREE.Vector3(), speed: 12,
-    onGround: true, shootCooldown: 0
+    velocity: new THREE.Vector3(),
+    speed: 10,
+    onGround: true,
+    shootCooldown: 0
   };
-  camera.position.set(0, 8, 12);
+}
+
+// ============ GUN VIEWMODEL ============
+function buildGun() {
+  gunGroup = new THREE.Group();
+
+  const gunMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1a1a, roughness: 0.5, metalness: 0.85
+  });
+  const gripMat = new THREE.MeshStandardMaterial({
+    color: 0x333333, roughness: 0.7, metalness: 0.3
+  });
+
+  const slide = new THREE.Mesh(
+    new THREE.BoxGeometry(0.09, 0.08, 0.42), gunMat
+  );
+  slide.position.set(0.24, -0.22, -0.55);
+  gunGroup.add(slide);
+
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.025, 0.025, 0.35, 8), gunMat
+  );
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0.24, -0.23, -0.68);
+  gunGroup.add(barrel);
+
+  const grip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.11, 0.19, 0.09), gripMat
+  );
+  grip.position.set(0.24, -0.35, -0.42);
+  grip.rotation.x = 0.25;
+  gunGroup.add(grip);
+
+  const triggerGuard = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.06, 0.11), gripMat
+  );
+  triggerGuard.position.set(0.24, -0.3, -0.49);
+  gunGroup.add(triggerGuard);
+
+  muzzleMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.09, 8, 8),
+    new THREE.MeshBasicMaterial({
+      color: 0xffcc00, transparent: true, opacity: 0, depthTest: false
+    })
+  );
+  muzzleMesh.position.set(0.24, -0.23, -0.85);
+  gunGroup.add(muzzleMesh);
+
+  camera.add(gunGroup);
+}
+
+function flashMuzzle() {
+  if (!muzzleMesh) return;
+  muzzleMesh.material.opacity = 1;
+  setTimeout(() => { if (muzzleMesh) muzzleMesh.material.opacity = 0; }, 60);
 }
 
 // ============ REMOTE PLAYER ============
@@ -269,7 +323,9 @@ function createRemotePlayer(id, data) {
 
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(0.8, 1.2, 0.5),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(`hsl(${hue},70%,50%)`) })
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(`hsl(${hue},70%,50%)`)
+    })
   );
   body.position.y = 1.2;
   body.castShadow = true;
@@ -295,14 +351,16 @@ function createRemotePlayer(id, data) {
   const canvas = document.createElement('canvas');
   canvas.width = 256; canvas.height = 64;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
   ctx.fillRect(0, 0, 256, 64);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 32px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(data.name || id.slice(0, 6), 128, 42);
   const label = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false })
+    new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(canvas), depthTest: false
+    })
   );
   label.position.y = 3;
   label.scale.set(4, 1, 1);
@@ -315,9 +373,7 @@ function createRemotePlayer(id, data) {
     group,
     current: group.position.clone(),
     target: new THREE.Vector3(data.x || 0, data.y || 0, data.z || 0),
-    targetRotY: data.rotY || 0,
-    inVehicle: !!data.inVehicle,
-    vehicleIdx: data.vehicleIdx ?? null
+    targetYaw: data.yaw || 0
   });
 }
 
@@ -373,9 +429,10 @@ function updateNPCs(dt) {
   });
 }
 
-// ============ KENDARAAN ============
+// ============ VEHICLES ============
 function createVehicle(x, z, color = 0xff3333) {
   const group = new THREE.Group();
+
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(2.2, 0.8, 4.5),
     new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.6 })
@@ -386,7 +443,9 @@ function createVehicle(x, z, color = 0xff3333) {
 
   const cabin = new THREE.Mesh(
     new THREE.BoxGeometry(1.8, 0.7, 2.2),
-    new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.1, metalness: 0.8 })
+    new THREE.MeshStandardMaterial({
+      color: 0x1a1a1a, roughness: 0.15, metalness: 0.85
+    })
   );
   cabin.position.set(0, 1.5, -0.2);
   cabin.castShadow = true;
@@ -403,7 +462,7 @@ function createVehicle(x, z, color = 0xff3333) {
       group.add(w);
     });
 
-  const lightMat = new THREE.MeshBasicMaterial({ color: 0xffffaa });
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0xffffcc });
   const lightL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.2, 0.1), lightMat);
   lightL.position.set(-0.7, 0.8, 2.3);
   group.add(lightL);
@@ -415,8 +474,8 @@ function createVehicle(x, z, color = 0xff3333) {
   scene.add(group);
 
   const vehicle = {
-    group, speed: 0, maxSpeed: 25, accel: 18,
-    brake: 30, rotSpeed: 2.2, occupied: false
+    group, speed: 0, maxSpeed: 28, accel: 20,
+    brake: 32, rotSpeed: 2.4, occupied: false
   };
   vehicles.push(vehicle);
   return vehicle;
@@ -431,10 +490,11 @@ function spawnVehicles() {
 }
 
 function findNearVehicle() {
-  let closest = null, minDist = 6;
+  let closest = null, minDist = 5;
   vehicles.forEach(v => {
+    if (v.occupied) return;
     const d = localModel.position.distanceTo(v.group.position);
-    if (d < minDist && !v.occupied) { minDist = d; closest = v; }
+    if (d < minDist) { minDist = d; closest = v; }
   });
   return closest;
 }
@@ -442,31 +502,44 @@ function findNearVehicle() {
 function enterVehicle(v) {
   inVehicle = v;
   v.occupied = true;
-  localModel.visible = false;
+  if (gunGroup) gunGroup.visible = false;
 }
 
 function exitVehicle() {
   if (!inVehicle) return;
   inVehicle.occupied = false;
   const exitPos = inVehicle.group.position.clone();
-  const offset = new THREE.Vector3(3, 0, 0).applyQuaternion(inVehicle.group.quaternion);
+  const offset = new THREE.Vector3(2.5, 0, 0)
+    .applyQuaternion(inVehicle.group.quaternion);
   exitPos.add(offset);
   localModel.position.copy(exitPos);
   localModel.position.y = 0;
-  localModel.visible = true;
+  if (gunGroup) gunGroup.visible = true;
   inVehicle = null;
 }
 
 function updateVehicle(dt) {
   const v = inVehicle;
-  if (keys['w']) v.speed = Math.min(v.speed + v.accel * dt, v.maxSpeed);
-  else if (keys['s']) v.speed = Math.max(v.speed - v.brake * dt, -v.maxSpeed * 0.4);
-  else v.speed *= 0.98;
+
+  let fwdInput = joyVec.y;
+  if (!isTouchDevice) {
+    if (keys['w']) fwdInput = 1;
+    else if (keys['s']) fwdInput = -1;
+  }
+
+  if (fwdInput > 0) v.speed = Math.min(v.speed + v.accel * dt * fwdInput, v.maxSpeed);
+  else if (fwdInput < 0) v.speed = Math.max(v.speed + v.brake * dt * fwdInput, -v.maxSpeed * 0.4);
+  else v.speed *= 0.97;
+
+  let steerInput = joyVec.x;
+  if (!isTouchDevice) {
+    if (keys['d']) steerInput = 1;
+    else if (keys['a']) steerInput = -1;
+  }
 
   if (Math.abs(v.speed) > 0.5) {
     const direction = v.speed > 0 ? 1 : -1;
-    if (keys['a']) v.group.rotation.y += v.rotSpeed * dt * direction;
-    if (keys['d']) v.group.rotation.y -= v.rotSpeed * dt * direction;
+    v.group.rotation.y -= steerInput * v.rotSpeed * dt * direction;
   }
 
   const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(v.group.quaternion);
@@ -474,15 +547,19 @@ function updateVehicle(dt) {
   v.group.position.x = THREE.MathUtils.clamp(v.group.position.x, -490, 490);
   v.group.position.z = THREE.MathUtils.clamp(v.group.position.z, -490, 490);
 
-  const camOffset = new THREE.Vector3(0, 8, -14).applyQuaternion(v.group.quaternion);
-  const camTarget = v.group.position.clone().add(camOffset);
-  camera.position.lerp(camTarget, 0.08);
-  camera.lookAt(v.group.position.x, v.group.position.y + 2, v.group.position.z);
+  localModel.position.copy(v.group.position);
+
+  const seatOffset = new THREE.Vector3(0.3, 1.5, 0.2)
+    .applyQuaternion(v.group.quaternion);
+  camera.position.copy(v.group.position).add(seatOffset);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = v.group.rotation.y + yaw;
+  camera.rotation.x = pitch;
 
   if (mode === 'online' && socket && socket.connected) {
     socket.emit('move', {
       x: v.group.position.x, y: v.group.position.y, z: v.group.position.z,
-      rotY: v.group.rotation.y, inVehicle: true, vehicleIdx: vehicles.indexOf(v)
+      yaw: v.group.rotation.y + yaw, inVehicle: true
     });
   }
 }
@@ -490,36 +567,36 @@ function updateVehicle(dt) {
 // ============ SHOOTING ============
 function shoot() {
   if (localPlayer.shootCooldown > 0) return;
-  localPlayer.shootCooldown = 0.2;
+  if (inVehicle) return;
+  localPlayer.shootCooldown = 0.18;
   playShot();
+  flashMuzzle();
 
   const forward = new THREE.Vector3();
   camera.getWorldDirection(forward);
-
-  const start = localModel.position.clone();
-  start.y = 1.5;
+  const start = camera.position.clone();
 
   const bullet = new THREE.Mesh(
-    new THREE.SphereGeometry(0.15, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffff00 })
+    new THREE.SphereGeometry(0.08, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffdd44 })
   );
   bullet.position.copy(start);
   scene.add(bullet);
 
   bullets.push({
     mesh: bullet,
-    velocity: forward.clone().multiplyScalar(80),
+    velocity: forward.clone().multiplyScalar(90),
     life: 1.5
   });
 
   npcs.forEach(n => {
     if (!n.alive) return;
-    const toNPC = n.group.position.clone().sub(start);
+    const toNPC = n.group.position.clone().add(new THREE.Vector3(0, 1, 0)).sub(start);
     const dist = toNPC.length();
-    if (dist < 30) {
+    if (dist < 40) {
       const dot = toNPC.normalize().dot(forward);
-      if (dot > 0.95) {
-        n.hp -= 25;
+      if (dot > 0.94) {
+        n.hp -= 30;
         if (n.hp <= 0) {
           n.alive = false;
           scene.remove(n.group);
@@ -537,12 +614,12 @@ function shoot() {
       dx: forward.x, dy: forward.y, dz: forward.z
     });
     remotePlayers.forEach((rp, id) => {
-      const toP = rp.group.position.clone().sub(start);
+      const toP = rp.group.position.clone().add(new THREE.Vector3(0, 1, 0)).sub(start);
       const dist = toP.length();
-      if (dist < 40) {
+      if (dist < 50) {
         const dot = toP.normalize().dot(forward);
-        if (dot > 0.95) {
-          socket.emit('hit', { targetId: id, damage: 25 });
+        if (dot > 0.93) {
+          socket.emit('hit', { targetId: id, damage: 30 });
         }
       }
     });
@@ -559,14 +636,16 @@ function updateBullets(dt) {
       bullets.splice(i, 1);
     }
   }
-  if (localPlayer && localPlayer.shootCooldown > 0) localPlayer.shootCooldown -= dt;
+  if (localPlayer && localPlayer.shootCooldown > 0) {
+    localPlayer.shootCooldown -= dt;
+  }
 }
 
 // ============ WANTED ============
 function addWanted(stars) {
   wantedLevel = Math.min(5, wantedLevel + stars);
   wantedTimer = 30;
-  updateHUD(`⭐ WANTED LEVEL ${wantedLevel}`);
+  updateHUD(`⭐ WANTED ${wantedLevel}`);
   spawnPolice();
 }
 
@@ -614,7 +693,7 @@ function spawnPolice() {
     group.position.set(px, 0, pz);
     scene.add(group);
     policeUnits.push({
-      group, speed: 18, sirenL, sirenR,
+      group, speed: 20, sirenL, sirenR,
       flashTimer: Math.random() * 0.5
     });
   }
@@ -633,7 +712,7 @@ function updateWanted(dt) {
       updateHUD('✅ Wanted hilang');
     } else {
       spawnPolice();
-      updateHUD(`⭐ WANTED LEVEL ${wantedLevel}`);
+      updateHUD(`⭐ WANTED ${wantedLevel}`);
     }
   }
 
@@ -657,8 +736,8 @@ function updateWanted(dt) {
       p.group.rotation.y = Math.atan2(dir.x, dir.z);
     }
 
-    if (dist < 3.5 && hp > 0) {
-      hp -= 15 * dt;
+    if (dist < 4 && hp > 0) {
+      hp -= 12 * dt;
       if (hp <= 0) {
         hp = 100;
         localModel.position.set(0, 0, 0);
@@ -666,35 +745,32 @@ function updateWanted(dt) {
         wantedLevel = 0;
         policeUnits.forEach(u => scene.remove(u.group));
         policeUnits = [];
-        updateHUD('💀 Kamu tertangkap! Respawn.');
+        updateHUD('💀 Tertangkap! Respawn.');
       }
     }
   });
-  updateHUD();
 }
 
 // ============ MISSIONS ============
 const MISSIONS = [
   { id: 'deliver_1', name: 'Antar Paket ke Gedung Merah',
     target: new THREE.Vector3(120, 0, 80), reward: 500, radius: 5 },
-  { id: 'checkpoint_1', name: 'Capai Titik Checkpoint',
+  { id: 'checkpoint_1', name: 'Capai Checkpoint',
     target: new THREE.Vector3(-150, 0, -100), reward: 800, radius: 6 },
   { id: 'getaway', name: 'Lari ke Zona Aman',
     target: new THREE.Vector3(0, 0, 250), reward: 1000, radius: 8 },
   { id: 'hunt_npc', name: 'Buru 3 NPC',
-    target: null, reward: 1500, radius: 0,
-    killTarget: 3, killCount: 0 }
+    target: null, reward: 1500, radius: 0, killTarget: 3 }
 ];
 
 function startMission(index = 0) {
   clearMissionMarkers();
   if (index >= MISSIONS.length) {
     currentMission = null;
-    updateHUD('Semua misi selesai! 👑');
+    updateHUD('👑 Semua misi selesai!');
     return;
   }
   currentMission = { ...MISSIONS[index], index };
-  if (currentMission.killTarget) currentMission.killCount = 0;
 
   if (currentMission.target) {
     const ring = new THREE.Mesh(
@@ -716,7 +792,7 @@ function startMission(index = 0) {
     scene.add(beam);
     missionMarkers.push(ring, beam);
   }
-  updateHUD(`Misi: ${currentMission.name} (+$${currentMission.reward})`);
+  updateHUD(`🎯 ${currentMission.name} (+$${currentMission.reward})`);
 }
 
 function clearMissionMarkers() {
@@ -755,21 +831,25 @@ function checkMission() {
 
 // ============ HUD ============
 function updateHUD(msg) {
-  if (msg) document.getElementById('mission').textContent = msg;
+  if (msg) {
+    document.getElementById('mission-bar').textContent = msg;
+  }
   document.getElementById('money').textContent = '$' + money;
-  document.getElementById('hp').textContent = 'HP: ' + Math.max(0, Math.round(hp));
+  document.getElementById('hp').textContent = 'HP ' + Math.max(0, Math.round(hp));
   document.getElementById('players').textContent = 'Pemain: ' + (1 + remotePlayers.size);
 
   const hint = document.getElementById('hint');
   if (hint) {
     if (isTouchDevice) {
       hint.textContent = inVehicle
-        ? '🚗 Tombol 🚗 keluar | joystick gas/setir'
-        : 'Joystick gerak | 🔫 tembak | 🚗 naik mobil';
+        ? 'Joystick gas/setir | 🚗 keluar'
+        : nearVehicle ? '🚗 untuk naik mobil'
+        : 'Geser layar untuk lihat | 🔫 tembak';
     } else {
-      if (inVehicle) hint.textContent = '🚗 F = keluar | W/S gas, A/D setir';
-      else if (nearVehicle) hint.textContent = '🚗 F masuk | Klik tembak | R wanted';
-      else hint.textContent = 'WASD gerak | Klik tembak | R wanted | F mobil';
+      hint.textContent = inVehicle
+        ? 'W/S gas/rem | A/D setir | F keluar'
+        : nearVehicle ? 'F masuk kendaraan | Klik tembak'
+        : 'WASD gerak | Mouse lihat | Klik tembak | F mobil | R wanted';
     }
   }
 }
@@ -777,18 +857,18 @@ function updateHUD(msg) {
 // ============ MINIMAP ============
 function drawMinimap() {
   const ctx = minimapCtx;
-  const w = 160, h = 160;
+  const w = 140, h = 140;
   ctx.clearRect(0, 0, w, h);
 
   const center = inVehicle ? inVehicle.group.position : localModel.position;
   const range = 150;
   const scale = w / (range * 2);
 
-  ctx.fillStyle = 'rgba(20,80,20,0.8)';
+  ctx.fillStyle = 'rgba(30, 80, 30, 0.85)';
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = '#666';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(100,100,100,0.7)';
+  ctx.lineWidth = 1.5;
   for (let i = -200; i <= 200; i += 40) {
     const x = w / 2 + (i - center.x) * scale;
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
@@ -796,277 +876,60 @@ function drawMinimap() {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
   }
 
-  ctx.fillStyle = '#ff8800';
+  ctx.fillStyle = '#ff9933';
   npcs.forEach(n => {
     if (!n.alive) return;
     const x = w / 2 + (n.group.position.x - center.x) * scale;
     const y = h / 2 + (n.group.position.z - center.z) * scale;
-    if (x >= 0 && x <= w && y >= 0 && y <= h) ctx.fillRect(x - 2, y - 2, 4, 4);
+    if (x >= 4 && x <= w - 4 && y >= 4 && y <= h - 4) {
+      ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
   });
 
-  ctx.fillStyle = '#ff0000';
+  ctx.fillStyle = '#ff2222';
   policeUnits.forEach(p => {
     const x = w / 2 + (p.group.position.x - center.x) * scale;
     const y = h / 2 + (p.group.position.z - center.z) * scale;
-    if (x >= 0 && x <= w && y >= 0 && y <= h) ctx.fillRect(x - 3, y - 3, 6, 6);
+    if (x >= 4 && x <= w - 4 && y >= 4 && y <= h - 4) {
+      ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
   });
 
   ctx.fillStyle = '#00ccff';
   remotePlayers.forEach(rp => {
     const x = w / 2 + (rp.group.position.x - center.x) * scale;
     const y = h / 2 + (rp.group.position.z - center.z) * scale;
-    if (x >= 0 && x <= w && y >= 0 && y <= h) ctx.fillRect(x - 3, y - 3, 6, 6);
+    if (x >= 4 && x <= w - 4 && y >= 4 && y <= h - 4) {
+      ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
   });
 
   if (currentMission && currentMission.target) {
     ctx.fillStyle = '#00ff88';
     const x = w / 2 + (currentMission.target.x - center.x) * scale;
     const y = h / 2 + (currentMission.target.z - center.z) * scale;
-    if (x >= 0 && x <= w && y >= 0 && y <= h) {
+    if (x >= 6 && x <= w - 6 && y >= 6 && y <= h - 6) {
       ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+    } else {
+      // Off-screen marker at edge
+      const dx = x - w / 2, dy = y - h / 2;
+      const len = Math.hypot(dx, dy);
+      const ex = w / 2 + (dx / len) * (w / 2 - 8);
+      const ey = h / 2 + (dy / len) * (h / 2 - 8);
+      ctx.beginPath(); ctx.arc(ex, ey, 4, 0, Math.PI * 2); ctx.fill();
     }
   }
 
+  // Player facing indicator
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w / 2, h / 2);
+  const lookDirX = -Math.sin(yaw);
+  const lookDirZ = -Math.cos(yaw);
+  ctx.lineTo(w / 2 + lookDirX * 12, h / 2 + lookDirZ * 12);
+  ctx.stroke();
+
+  // Player dot
   ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.arc(w / 2, h / 2, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke();
-}
-
-// ============ MULTIPLAYER (lazy load socket.io) ============
-async function connectOnline(name) {
-  const statusEl = document.getElementById('menu-status');
-  try {
-    statusEl.textContent = 'Memuat socket.io...';
-    const mod = await import('https://cdn.socket.io/4.7.5/socket.io.esm.min.js');
-    const io = mod.io;
-    if (!io) throw new Error('io tidak ditemukan di module');
-
-    statusEl.textContent = 'Menghubungkan ke server...';
-    socket = io(BACKEND_URL, { transports: ['websocket'] });
-
-    socket.on('connect', () => {
-      console.log('Terhubung:', socket.id);
-      statusEl.textContent = '';
-    });
-
-    socket.on('connect_error', (err) => {
-      statusEl.textContent = '❌ Gagal connect: ' + err.message;
-    });
-
-    socket.on('init', ({ id, players }) => {
-      players.forEach(([pid, data]) => {
-        if (pid !== socket.id) createRemotePlayer(pid, data);
-      });
-      updateHUD();
-    });
-
-    socket.on('playerJoin', ([id, data]) => {
-      if (id !== socket.id) createRemotePlayer(id, data);
-      updateHUD();
-    });
-
-    socket.on('playerMove', ([id, data]) => {
-      const rp = remotePlayers.get(id);
-      if (rp) {
-        rp.target.set(data.x, data.y, data.z);
-        rp.targetRotY = data.rotY || 0;
-        rp.inVehicle = !!data.inVehicle;
-        rp.vehicleIdx = data.vehicleIdx ?? null;
-      }
-    });
-
-    socket.on('playerLeave', (id) => {
-      const rp = remotePlayers.get(id);
-      if (rp) {
-        scene.remove(rp.group);
-        remotePlayers.delete(id);
-        updateHUD();
-      }
-    });
-
-    socket.on('playerShoot', ([id, data]) => {
-      const bullet = new THREE.Mesh(
-        new THREE.SphereGeometry(0.15, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff6600 })
-      );
-      bullet.position.set(data.x, data.y, data.z);
-      scene.add(bullet);
-      bullets.push({
-        mesh: bullet,
-        velocity: new THREE.Vector3(data.dx, data.dy, data.dz).multiplyScalar(80),
-        life: 1.5
-      });
-    });
-
-    socket.on('takeDamage', ({ from, damage, hp: newHp }) => {
-      hp = newHp;
-      updateHUD(`💥 Kena tembak! HP: ${Math.round(hp)}`);
-      if (hp <= 0) {
-        hp = 100;
-        localModel.position.set(0, 0, 0);
-      }
-    });
-
-    socket.on('playerDied', ({ id, killer }) => {
-      if (id === socket.id) updateHUD('💀 Kamu ditembak! Respawn.');
-    });
-
-    socket.on('missionDone', ({ missionId }) => {
-      console.log('Pemain lain selesai misi:', missionId);
-    });
-  } catch (err) {
-    console.error('connectOnline error:', err);
-    statusEl.textContent = '❌ ' + err.message + ' — pakai Mode Lokal saja';
-  }
-}
-
-// ============ TOUCH CONTROLS ============
-function setupTouchControls() {
-  const controls = document.getElementById('touch-controls');
-  controls.classList.remove('hidden');
-
-  document.querySelectorAll('.tc-btn').forEach(btn => {
-    const key = btn.dataset.key;
-    const press = (e) => { e.preventDefault(); keys[key] = true; };
-    const release = (e) => { e.preventDefault(); keys[key] = false; };
-    btn.addEventListener('touchstart', press, { passive: false });
-    btn.addEventListener('touchend', release, { passive: false });
-    btn.addEventListener('touchcancel', release, { passive: false });
-    btn.addEventListener('mousedown', press);
-    btn.addEventListener('mouseup', release);
-  });
-
-  const btnShoot = document.getElementById('btn-shoot');
-  btnShoot.addEventListener('touchstart', (e) => { e.preventDefault(); touchShoot = true; }, { passive: false });
-  btnShoot.addEventListener('touchend', (e) => { e.preventDefault(); touchShoot = false; }, { passive: false });
-
-  const btnVehicle = document.getElementById('btn-vehicle');
-  btnVehicle.addEventListener('touchstart', (e) => {
-    e.preventDefault();
-    if (inVehicle) exitVehicle();
-    else if (nearVehicle) enterVehicle(nearVehicle);
-  }, { passive: false });
-
-  const btnJump = document.getElementById('btn-jump');
-  btnJump.addEventListener('touchstart', (e) => {
-    e.preventDefault();
-    keys[' '] = true;
-    setTimeout(() => keys[' '] = false, 100);
-  }, { passive: false });
-}
-
-// ============ UPDATE ============
-function updatePlayer(dt) {
-  if (!localPlayer) return;
-
-  const dir = new THREE.Vector3();
-  const forward = new THREE.Vector3(Math.sin(cameraAngle), 0, Math.cos(cameraAngle));
-  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-
-  if (keys['w']) dir.add(forward);
-  if (keys['s']) dir.sub(forward);
-  if (keys['d']) dir.add(right);
-  if (keys['a']) dir.sub(right);
-
-  if (dir.lengthSq() > 0) {
-    dir.normalize().multiplyScalar(localPlayer.speed * dt);
-    localModel.position.add(dir);
-    localModel.rotation.y = Math.atan2(dir.x, dir.z);
-  }
-
-  if (keys[' '] && localPlayer.onGround) {
-    localPlayer.velocity.y = 8;
-    localPlayer.onGround = false;
-  }
-
-  localPlayer.velocity.y -= 25 * dt;
-  localModel.position.y += localPlayer.velocity.y * dt;
-  if (localModel.position.y <= 0) {
-    localModel.position.y = 0;
-    localPlayer.velocity.y = 0;
-    localPlayer.onGround = true;
-  }
-
-  localModel.position.x = THREE.MathUtils.clamp(localModel.position.x, -490, 490);
-  localModel.position.z = THREE.MathUtils.clamp(localModel.position.z, -490, 490);
-
-  const camDist = 12;
-  const camHeight = 6;
-  const camOffset = new THREE.Vector3(
-    -Math.sin(cameraAngle) * camDist,
-    camHeight,
-    -Math.cos(cameraAngle) * camDist
-  );
-  const camTarget = localModel.position.clone().add(camOffset);
-  camera.position.lerp(camTarget, 0.1);
-  camera.lookAt(localModel.position.x, localModel.position.y + 1.5, localModel.position.z);
-
-  if (mouseDown || touchShoot) shoot();
-
-  if (mode === 'online' && socket && socket.connected) {
-    socket.emit('move', {
-      x: localModel.position.x, y: localModel.position.y, z: localModel.position.z,
-      rotY: localModel.rotation.y, inVehicle: false, vehicleIdx: null
-    });
-  }
-}
-
-function updateRemotePlayers(dt) {
-  remotePlayers.forEach((rp) => {
-    rp.current.lerp(rp.target, Math.min(1, dt * 12));
-    rp.group.position.copy(rp.current);
-    rp.group.rotation.y = THREE.MathUtils.lerp(
-      rp.group.rotation.y, rp.targetRotY, Math.min(1, dt * 10)
-    );
-    rp.group.visible = !rp.inVehicle;
-  });
-}
-
-function animate() {
-  requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.1);
-
-  if (inVehicle) {
-    updateVehicle(dt);
-  } else {
-    updatePlayer(dt);
-    nearVehicle = findNearVehicle();
-  }
-
-  updateRemotePlayers(dt);
-  updateNPCs(dt);
-  updateWanted(dt);
-  updateBullets(dt);
-  checkMission();
-  drawMinimap();
-
-  renderer.render(scene, camera);
-}
-
-// ============ START GAME ============
-function startGame(onlineMode) {
-  const name = document.getElementById('playerName').value || 'Player';
-  isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-
-  document.getElementById('menu').classList.add('hidden');
-  document.getElementById('hud').classList.remove('hidden');
-  document.getElementById('hint').classList.remove('hidden');
-  document.getElementById('crosshair').classList.remove('hidden');
-  document.getElementById('minimap').classList.remove('hidden');
-
-  if (isTouchDevice) setupTouchControls();
-
-  mode = onlineMode ? 'online' : 'local';
-  initThree();
-  startMission(0);
-  updateHUD(`Ambox — ${onlineMode ? 'Online' : 'Lokal'} sebagai ${name}`);
-
-  if (onlineMode) connectOnline(name);
-
-  animate();
-}
-
-document.getElementById('btnLocal').addEventListener('click', () => startGame(false));
-document.getElementById('btnOnline').addEventListener('click', () => startGame(true));
-
-console.log('Ambox main.js loaded ✅');
+  ctx.beginPath(); ctx.arc(w / 2, h / 2, 4, 0, Math.PI * 2);
