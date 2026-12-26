@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { io } from 'socket.io-client';
-import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
 
-// ---------- STATE ----------
+// ============ KONFIGURASI ============
+// Ganti dengan URL Render kamu setelah deploy backend
+const BACKEND_URL = 'http://localhost:3000';
+// Contoh production: 'https://ambox-server.onrender.com'
+
+// ============ STATE ============
 let scene, camera, renderer, clock;
 let localPlayer, localModel;
 let remotePlayers = new Map();
@@ -19,9 +23,14 @@ let inVehicle = null;
 let wantedLevel = 0;
 let wantedTimer = 0;
 let policeUnits = [];
-let playerMixer = null;
+let npcs = [];
+let bullets = [];
+let mouseDown = false;
+let cameraAngle = 0;
+let minimapCtx;
+let audioCtx;
 
-// ---------- INIT ----------
+// ============ INIT ============
 function initThree() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87ceeb);
@@ -38,6 +47,7 @@ function initThree() {
   document.body.appendChild(renderer.domElement);
 
   clock = new THREE.Clock();
+  minimapCtx = document.getElementById('minimap').getContext('2d');
 
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
   sun.position.set(50, 100, 30);
@@ -54,6 +64,7 @@ function initThree() {
   buildWorld();
   buildLocalPlayer();
   spawnVehicles();
+  spawnNPCs();
 
   window.addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -70,9 +81,43 @@ function initThree() {
     if (e.key.toLowerCase() === 'r') addWanted(1);
   });
   window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+  // Mouse untuk tembak
+  renderer.domElement.addEventListener('mousedown', e => {
+    if (e.button === 0) mouseDown = true;
+  });
+  renderer.domElement.addEventListener('mouseup', () => mouseDown = false);
+
+  // Mouse gerak untuk rotasi kamera
+  renderer.domElement.addEventListener('mousemove', e => {
+    if (document.pointerLockElement === renderer.domElement) {
+      cameraAngle -= e.movementX * 0.002;
+    }
+  });
+  renderer.domElement.addEventListener('click', () => {
+    renderer.domElement.requestPointerLock();
+  });
+
+  // Audio context untuk sound
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 }
 
-// ---------- WORLD ----------
+// ============ AUDIO ============
+function playShot() {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.1);
+  gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.15);
+}
+
+// ============ WORLD ============
 function buildWorld() {
   const groundGeo = new THREE.PlaneGeometry(1000, 1000, 100, 100);
   groundGeo.rotateX(-Math.PI / 2);
@@ -95,7 +140,6 @@ function buildWorld() {
     r1.position.set(0, 0.15, i);
     r1.receiveShadow = true;
     scene.add(r1);
-
     const r2 = new THREE.Mesh(new THREE.BoxGeometry(8, 0.2, 600), roadMat);
     r2.position.set(i, 0.15, 0);
     r2.receiveShadow = true;
@@ -145,7 +189,7 @@ function buildWorld() {
   }
 }
 
-// ---------- PLAYER ----------
+// ============ PLAYER ============
 function buildLocalPlayer() {
   const group = new THREE.Group();
 
@@ -182,12 +226,13 @@ function buildLocalPlayer() {
     group,
     velocity: new THREE.Vector3(),
     speed: 12,
-    onGround: true
+    onGround: true,
+    shootCooldown: 0
   };
   camera.position.set(0, 8, 12);
 }
 
-// ---------- REMOTE PLAYER ----------
+// ============ REMOTE PLAYER ============
 function createRemotePlayer(id, data) {
   const group = new THREE.Group();
   const hue = (id.charCodeAt(0) * 137) % 360;
@@ -246,7 +291,63 @@ function createRemotePlayer(id, data) {
   });
 }
 
-// ---------- KENDARAAN ----------
+// ============ NPC ============
+function spawnNPCs() {
+  for (let i = 0; i < 15; i++) {
+    const x = (Math.random() - 0.5) * 400;
+    const z = (Math.random() - 0.5) * 400;
+    const group = new THREE.Group();
+
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.7, 1.1, 0.4),
+      new THREE.MeshStandardMaterial({ color: 0xcc8888 })
+    );
+    body.position.y = 1.1;
+    body.castShadow = true;
+    group.add(body);
+
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.5, 0.5),
+      new THREE.MeshStandardMaterial({ color: 0xffcc99 })
+    );
+    head.position.y = 1.95;
+    head.castShadow = true;
+    group.add(head);
+
+    group.position.set(x, 0, z);
+    scene.add(group);
+
+    npcs.push({
+      group,
+      hp: 50,
+      direction: Math.random() * Math.PI * 2,
+      speed: 2 + Math.random() * 2,
+      changeTimer: Math.random() * 3,
+      alive: true
+    });
+  }
+}
+
+function updateNPCs(dt) {
+  npcs.forEach(n => {
+    if (!n.alive) return;
+
+    n.changeTimer -= dt;
+    if (n.changeTimer <= 0) {
+      n.direction = Math.random() * Math.PI * 2;
+      n.changeTimer = 2 + Math.random() * 3;
+    }
+
+    n.group.position.x += Math.cos(n.direction) * n.speed * dt;
+    n.group.position.z += Math.sin(n.direction) * n.speed * dt;
+    n.group.rotation.y = -n.direction + Math.PI / 2;
+
+    n.group.position.x = THREE.MathUtils.clamp(n.group.position.x, -450, 450);
+    n.group.position.z = THREE.MathUtils.clamp(n.group.position.z, -450, 450);
+  });
+}
+
+// ============ KENDARAAN ============
 function createVehicle(x, z, color = 0xff3333) {
   const group = new THREE.Group();
 
@@ -269,16 +370,13 @@ function createVehicle(x, z, color = 0xff3333) {
   const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
   const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 12);
   wheelGeo.rotateZ(Math.PI / 2);
-  const wheelPositions = [
-    [-1.1, 0.4, 1.5], [1.1, 0.4, 1.5],
-    [-1.1, 0.4, -1.5], [1.1, 0.4, -1.5]
-  ];
-  wheelPositions.forEach(([wx, wy, wz]) => {
-    const w = new THREE.Mesh(wheelGeo, wheelMat);
-    w.position.set(wx, wy, wz);
-    w.castShadow = true;
-    group.add(w);
-  });
+  [[-1.1, 0.4, 1.5], [1.1, 0.4, 1.5], [-1.1, 0.4, -1.5], [1.1, 0.4, -1.5]]
+    .forEach(([wx, wy, wz]) => {
+      const w = new THREE.Mesh(wheelGeo, wheelMat);
+      w.position.set(wx, wy, wz);
+      w.castShadow = true;
+      group.add(w);
+    });
 
   const lightMat = new THREE.MeshBasicMaterial({ color: 0xffffaa });
   const lightL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.2, 0.1), lightMat);
@@ -372,7 +470,89 @@ function updateVehicle(dt) {
   }
 }
 
-// ---------- WANTED ----------
+// ============ SHOOTING ============
+function shoot() {
+  if (localPlayer.shootCooldown > 0) return;
+  localPlayer.shootCooldown = 0.2;
+
+  playShot();
+
+  const forward = new THREE.Vector3();
+  camera.getWorldDirection(forward);
+
+  const start = localModel.position.clone();
+  start.y = 1.5;
+
+  const bullet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.15, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffff00 })
+  );
+  bullet.position.copy(start);
+  scene.add(bullet);
+
+  bullets.push({
+    mesh: bullet,
+    velocity: forward.clone().multiplyScalar(80),
+    life: 1.5
+  });
+
+  // Cek hit NPC
+  npcs.forEach(n => {
+    if (!n.alive) return;
+    const toNPC = n.group.position.clone().sub(start);
+    const dist = toNPC.length();
+    if (dist < 30) {
+      const dot = toNPC.normalize().dot(forward);
+      if (dot > 0.95) {
+        n.hp -= 25;
+        if (n.hp <= 0) {
+          n.alive = false;
+          scene.remove(n.group);
+          money += 50;
+          hp = Math.min(100, hp + 10);
+          updateHUD('💀 NPC kena! +$50');
+        }
+      }
+    }
+  });
+
+  // Cek hit remote player
+  if (mode === 'online' && socket && socket.connected) {
+    socket.emit('shoot', {
+      x: start.x, y: start.y, z: start.z,
+      dx: forward.x, dy: forward.y, dz: forward.z
+    });
+
+    remotePlayers.forEach((rp, id) => {
+      const toP = rp.group.position.clone().sub(start);
+      const dist = toP.length();
+      if (dist < 40) {
+        const dot = toP.normalize().dot(forward);
+        if (dot > 0.95) {
+          socket.emit('hit', { targetId: id, damage: 25 });
+        }
+      }
+    });
+  }
+}
+
+function updateBullets(dt) {
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.mesh.position.addScaledVector(b.velocity, dt);
+    b.life -= dt;
+    if (b.life <= 0) {
+      scene.remove(b.mesh);
+      bullets.splice(i, 1);
+    }
+  }
+
+  if (localPlayer && localPlayer.shootCooldown > 0) {
+    localPlayer.shootCooldown -= dt;
+  }
+}
+
+// ============ WANTED ============
 function addWanted(stars) {
   wantedLevel = Math.min(5, wantedLevel + stars);
   wantedTimer = 30;
@@ -486,7 +666,7 @@ function updateWanted(dt) {
   updateHUD();
 }
 
-// ---------- MISSIONS ----------
+// ============ MISSIONS ============
 const MISSIONS = [
   {
     id: 'deliver_1',
@@ -505,6 +685,13 @@ const MISSIONS = [
     name: 'Lari ke Zona Aman',
     target: new THREE.Vector3(0, 0, 250),
     reward: 1000, radius: 8
+  },
+  {
+    id: 'hunt_npc',
+    name: 'Buru 3 NPC',
+    target: null,
+    reward: 1500, radius: 0,
+    killTarget: 3, killCount: 0
   }
 ];
 
@@ -516,25 +703,28 @@ function startMission(index = 0) {
     return;
   }
   currentMission = { ...MISSIONS[index], index };
+  if (currentMission.killTarget) currentMission.killCount = 0;
 
-  const ring = new THREE.Mesh(
-    new THREE.CylinderGeometry(currentMission.radius, currentMission.radius, 0.3, 32),
-    new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.6 })
-  );
-  ring.position.copy(currentMission.target);
-  ring.position.y = 0.2;
-  scene.add(ring);
+  if (currentMission.target) {
+    const ring = new THREE.Mesh(
+      new THREE.CylinderGeometry(currentMission.radius, currentMission.radius, 0.3, 32),
+      new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.6 })
+    );
+    ring.position.copy(currentMission.target);
+    ring.position.y = 0.2;
+    scene.add(ring);
 
-  const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.5, 0.5, 40, 16, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: 0x00ff88, transparent: true, opacity: 0.35, side: THREE.DoubleSide
-    })
-  );
-  beam.position.copy(currentMission.target);
-  beam.position.y = 20;
-  scene.add(beam);
-  missionMarkers.push(ring, beam);
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5, 0.5, 40, 16, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x00ff88, transparent: true, opacity: 0.35, side: THREE.DoubleSide
+      })
+    );
+    beam.position.copy(currentMission.target);
+    beam.position.y = 20;
+    scene.add(beam);
+    missionMarkers.push(ring, beam);
+  }
 
   updateHUD(`Misi: ${currentMission.name} (+$${currentMission.reward})`);
 }
@@ -546,6 +736,24 @@ function clearMissionMarkers() {
 
 function checkMission() {
   if (!currentMission) return;
+
+  if (currentMission.killTarget) {
+    // Cek sudah bunuh berapa NPC
+    const deadCount = npcs.filter(n => !n.alive).length;
+    if (deadCount >= currentMission.killTarget) {
+      money += currentMission.reward;
+      updateHUD(`✅ Misi selesai! +$${currentMission.reward}`);
+      if (mode === 'online' && socket) {
+        socket.emit('missionComplete', currentMission.id);
+      }
+      const nextIndex = currentMission.index + 1;
+      clearMissionMarkers();
+      currentMission = null;
+      setTimeout(() => startMission(nextIndex), 1500);
+    }
+    return;
+  }
+
   const playerPos = inVehicle ? inVehicle.group.position : localModel.position;
   const dist = playerPos.distanceTo(currentMission.target);
   if (dist < currentMission.radius) {
@@ -561,7 +769,7 @@ function checkMission() {
   }
 }
 
-// ---------- HUD ----------
+// ============ HUD ============
 function updateHUD(msg) {
   if (msg) document.getElementById('mission').textContent = msg;
   document.getElementById('money').textContent = '$' + money;
@@ -571,14 +779,97 @@ function updateHUD(msg) {
   const hint = document.getElementById('hint');
   if (hint) {
     if (inVehicle) hint.textContent = '🚗 F = keluar | W/S gas, A/D setir';
-    else if (nearVehicle) hint.textContent = '🚗 Tekan F untuk masuk kendaraan';
-    else hint.textContent = 'WASD gerak | Space lompat | R = wanted';
+    else if (nearVehicle) hint.textContent = '🚗 Tekan F masuk | Klik = tembak';
+    else hint.textContent = 'WASD gerak | Klik tembak | R wanted | F mobil';
   }
 }
 
-// ---------- MULTIPLAYER ----------
+// ============ MINIMAP ============
+function drawMinimap() {
+  const ctx = minimapCtx;
+  const w = 160, h = 160;
+  ctx.clearRect(0, 0, w, h);
+
+  const center = inVehicle ? inVehicle.group.position : localModel.position;
+  const range = 150;
+  const scale = w / (range * 2);
+
+  ctx.fillStyle = 'rgba(20,80,20,0.8)';
+  ctx.fillRect(0, 0, w, h);
+
+  // Jalan (grid)
+  ctx.strokeStyle = '#666';
+  ctx.lineWidth = 2;
+  for (let i = -200; i <= 200; i += 40) {
+    const x = w / 2 + (i - center.x) * scale;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
+
+    const y = h / 2 + (i - center.z) * scale;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  // NPC
+  ctx.fillStyle = '#ff8800';
+  npcs.forEach(n => {
+    if (!n.alive) return;
+    const x = w / 2 + (n.group.position.x - center.x) * scale;
+    const y = h / 2 + (n.group.position.z - center.z) * scale;
+    if (x >= 0 && x <= w && y >= 0 && y <= h) {
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+    }
+  });
+
+  // Polisi
+  ctx.fillStyle = '#ff0000';
+  policeUnits.forEach(p => {
+    const x = w / 2 + (p.group.position.x - center.x) * scale;
+    const y = h / 2 + (p.group.position.z - center.z) * scale;
+    if (x >= 0 && x <= w && y >= 0 && y <= h) {
+      ctx.fillRect(x - 3, y - 3, 6, 6);
+    }
+  });
+
+  // Remote players
+  ctx.fillStyle = '#00ccff';
+  remotePlayers.forEach(rp => {
+    const x = w / 2 + (rp.group.position.x - center.x) * scale;
+    const y = h / 2 + (rp.group.position.z - center.z) * scale;
+    if (x >= 0 && x <= w && y >= 0 && y <= h) {
+      ctx.fillRect(x - 3, y - 3, 6, 6);
+    }
+  });
+
+  // Misi
+  if (currentMission && currentMission.target) {
+    ctx.fillStyle = '#00ff88';
+    const x = w / 2 + (currentMission.target.x - center.x) * scale;
+    const y = h / 2 + (currentMission.target.z - center.z) * scale;
+    if (x >= 0 && x <= w && y >= 0 && y <= h) {
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Player (di tengah)
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(w / 2, h / 2, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+// ============ MULTIPLAYER ============
 function connectOnline(name) {
-  socket = io({ transports: ['websocket'] });
+  socket = io(BACKEND_URL, { transports: ['websocket'] });
 
   socket.on('connect', () => console.log('Terhubung:', socket.id));
 
@@ -613,23 +904,48 @@ function connectOnline(name) {
     }
   });
 
+  socket.on('playerShoot', ([id, data]) => {
+    // Visual bullet dari remote player
+    const bullet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.15, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff6600 })
+    );
+    bullet.position.set(data.x, data.y, data.z);
+    scene.add(bullet);
+    bullets.push({
+      mesh: bullet,
+      velocity: new THREE.Vector3(data.dx, data.dy, data.dz).multiplyScalar(80),
+      life: 1.5
+    });
+  });
+
+  socket.on('takeDamage', ({ from, damage, hp: newHp }) => {
+    hp = newHp;
+    updateHUD(`💥 Kena tembak! HP: ${Math.round(hp)}`);
+    if (hp <= 0) {
+      hp = 100;
+      localModel.position.set(0, 0, 0);
+    }
+  });
+
+  socket.on('playerDied', ({ id, killer }) => {
+    if (id === socket.id) {
+      updateHUD('💀 Kamu ditembak! Respawn.');
+    }
+  });
+
   socket.on('missionDone', ({ missionId }) => {
     console.log('Pemain lain selesai misi:', missionId);
   });
 }
 
-// ---------- UPDATE ----------
+// ============ UPDATE ============
 function updatePlayer(dt) {
   if (!localPlayer) return;
 
   const dir = new THREE.Vector3();
-  const forward = new THREE.Vector3();
-  camera.getWorldDirection(forward);
-  forward.y = 0;
-  forward.normalize();
-
-  const right = new THREE.Vector3()
-    .crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+  const forward = new THREE.Vector3(Math.sin(cameraAngle), 0, Math.cos(cameraAngle));
+  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
 
   if (keys['w']) dir.add(forward);
   if (keys['s']) dir.sub(forward);
@@ -658,13 +974,24 @@ function updatePlayer(dt) {
   localModel.position.x = THREE.MathUtils.clamp(localModel.position.x, -490, 490);
   localModel.position.z = THREE.MathUtils.clamp(localModel.position.z, -490, 490);
 
-  const camTarget = new THREE.Vector3(
-    localModel.position.x,
-    localModel.position.y + 6,
-    localModel.position.z + 10
+  // Kamera third-person smooth dengan rotasi mouse
+  const camDist = 12;
+  const camHeight = 6;
+  const camOffset = new THREE.Vector3(
+    -Math.sin(cameraAngle) * camDist,
+    camHeight,
+    -Math.cos(cameraAngle) * camDist
   );
+  const camTarget = localModel.position.clone().add(camOffset);
   camera.position.lerp(camTarget, 0.1);
-  camera.lookAt(localModel.position.x, localModel.position.y + 1.5, localModel.position.z);
+  camera.lookAt(
+    localModel.position.x,
+    localModel.position.y + 1.5,
+    localModel.position.z
+  );
+
+  // Tembak kalau mouse ditekan
+  if (mouseDown) shoot();
 
   if (mode === 'online' && socket && socket.connected) {
     socket.emit('move', {
@@ -685,7 +1012,6 @@ function updateRemotePlayers(dt) {
     rp.group.rotation.y = THREE.MathUtils.lerp(
       rp.group.rotation.y, rp.targetRotY, Math.min(1, dt * 10)
     );
-    // Sembunyikan model player kalau remote sedang naik mobil
     rp.group.visible = !rp.inVehicle;
   });
 }
@@ -702,23 +1028,26 @@ function animate() {
   }
 
   updateRemotePlayers(dt);
+  updateNPCs(dt);
   updateWanted(dt);
+  updateBullets(dt);
   checkMission();
-
-  if (playerMixer) playerMixer.update(dt);
+  drawMinimap();
 
   renderer.render(scene, camera);
 }
 
-// ---------- BOOT ----------
+// ============ BOOT ============
 document.getElementById('btnLocal').addEventListener('click', () => {
   const name = document.getElementById('playerName').value || 'Player';
   document.getElementById('menu').classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
+  document.getElementById('hint').classList.remove('hidden');
+  document.getElementById('crosshair').classList.remove('hidden');
   mode = 'local';
   initThree();
   startMission(0);
-  updateHUD(`Main lokal sebagai ${name}`);
+  updateHUD(`Ambox — main lokal sebagai ${name}`);
   animate();
 });
 
@@ -726,10 +1055,12 @@ document.getElementById('btnOnline').addEventListener('click', () => {
   const name = document.getElementById('playerName').value || 'Player';
   document.getElementById('menu').classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
+  document.getElementById('hint').classList.remove('hidden');
+  document.getElementById('crosshair').classList.remove('hidden');
   mode = 'online';
   initThree();
   connectOnline(name);
   startMission(0);
-  updateHUD(`Online sebagai ${name}`);
+  updateHUD(`Ambox Online — sebagai ${name}`);
   animate();
 });
