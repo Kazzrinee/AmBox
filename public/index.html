@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenWorld GTA-style</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="menu">
+    <h1>OPEN WORLD</h1>
+    <input id="playerName" placeholder="Nama kamu" maxlength="16">
+    <button id="btnLocal">Main Lokal (Offline)</button>
+    <button id="btnOnline">Main Online (Multiplayer)</button>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="mission">Misi: -</div>
+    <div id="money">$0</div>
+    <div id="hp">HP: 100</div>
+    <div id="players">Pemain: 1</div>
+    <div id="hint"></div>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "socket.io-client": "https://cdn.jsdelivr.net/npm/socket.io-client@4.7.5/build/esm/socket.io.esm.min.js"
+    }
+  }
+  </script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
