@@ -4,15 +4,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Ambox</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="./logo.png" type="image/png">
+  <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <div id="menu">
-    <h1>AMBOX</h1>
-    <p class="tagline">Open-World FPS • Ragdoll • Multiplayer</p>
+    <div class="logo-wrap">
+      <img id="game-logo" src="./logo.png" alt="Ambox Logo">
+      <h1 id="logo-fallback">AMBOX</h1>
+    </div>
+    <p class="tagline">OPEN-WORLD FPS • RAGDOLL • MULTIPLAYER</p>
     <input id="playerName" placeholder="Nama kamu" maxlength="16">
-    <button id="btnLocal">Main Lokal</button>
-    <button id="btnOnline">Main Online</button>
+    <button id="btnLocal">MAIN LOKAL</button>
+    <button id="btnOnline">MAIN ONLINE</button>
     <p id="menu-status"></p>
   </div>
 
@@ -22,14 +26,24 @@
     <div id="ammo">🔫 30 / 120</div>
     <div id="wanted">⭐ 0</div>
     <div id="players">Pemain: 1</div>
+    <div id="fps">60 FPS</div>
   </div>
 
-  <button id="btn-wanted-test" class="hidden">⭐ Test Wanted</button>
+  <div id="top-buttons" class="hidden">
+    <button id="btn-wanted-test">⭐ Wanted</button>
+    <button id="btn-ads-toggle">🎯 ADS</button>
+  </div>
+
   <div id="mission-bar" class="hidden">Misi: -</div>
-  <canvas id="minimap" width="150" height="150" class="hidden"></canvas>
+  <div id="notif-area" class="hidden"></div>
+  <canvas id="minimap" width="154" height="154" class="hidden"></canvas>
   <div id="hint" class="hidden"></div>
   <div id="damage-vignette"></div>
-  <div id="death-overlay" class="hidden">💀 TERTEMBAK</div>
+  <div id="damage-arrow"></div>
+  <div id="death-overlay" class="hidden">
+    <span>💀 TERTEMBAK</span>
+    <small>Respawn dalam 2 detik...</small>
+  </div>
 
   <div id="crosshair" class="hidden">
     <div class="ch-dot"></div>
@@ -37,16 +51,19 @@
     <div class="ch-line ch-bottom"></div>
     <div class="ch-line ch-left"></div>
     <div class="ch-line ch-right"></div>
+    <div id="hitmarker">✕</div>
   </div>
 
   <div id="touch-controls" class="hidden">
     <div id="joystick-base">
+      <div id="joystick-ring"></div>
       <div id="joystick-knob"></div>
     </div>
     <div id="action-buttons">
       <div class="btn-row">
-        <button id="btn-vehicle" class="action-btn small">🚗</button>
+        <button id="btn-ads" class="action-btn small">🎯</button>
         <button id="btn-reload" class="action-btn small">↻</button>
+        <button id="btn-vehicle" class="action-btn small">🚗</button>
       </div>
       <div class="btn-row">
         <button id="btn-jump" class="action-btn small">⤒</button>
