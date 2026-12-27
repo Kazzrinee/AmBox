@@ -44,6 +44,15 @@ try {
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
+    await page.locator('#btn-settings-ingame').click();
+    await page.locator('#settings-modal').waitFor({ state: 'visible' });
+    for (const quality of ['medium', 'low', 'high']) {
+      await page.locator('#setting-quality').selectOption(quality);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('ambox_settings_v1')).quality), quality);
+    }
+    await page.locator('#btn-close-settings').click();
+    await page.locator('#settings-modal').waitFor({ state: 'hidden' });
+    await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
     await page.locator('#ambox-resume').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'hidden' });
     await page.keyboard.press('Escape');
