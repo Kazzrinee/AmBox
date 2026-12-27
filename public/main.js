@@ -291,7 +291,7 @@ function generateFriendCode(username) {
 
 function createAccount(username, password) {
   const uname = username.trim();
-  if (uname.length < 3) return { ok: false, msg: 'Username minimal 3 karakter' };
+  if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return { ok: false, msg: 'Username 3–14 karakter; gunakan huruf, angka, atau _' };
   if (password.length < 3) return { ok: false, msg: 'Password minimal 3 karakter' };
   const accounts = loadAccounts();
   if (accounts[uname.toLowerCase()]) return { ok: false, msg: 'Username sudah dipakai' };
@@ -423,12 +423,12 @@ function renderFriendsUI() {
   }
   box.innerHTML = friendsList.map(f => {
     const online = f.online ? '🟢 Online' : '⚪ Offline';
-    const room = f.roomCode ? `Room: ${f.roomCode}` : '';
+    const room = f.roomCode ? `Room: ${escapeHTML(f.roomCode)}` : '';
     return `<div class="list-row">
-      <div><b>${f.username}</b> <small style="opacity:.7">${f.code}</small><br><small>${online} ${room}</small></div>
+      <div><b>${escapeHTML(f.username)}</b> <small style="opacity:.7">${escapeHTML(f.code)}</small><br><small>${online} ${room}</small></div>
       <div style="display:flex;gap:4px">
-        ${f.roomCode ? `<button class="btn-sm" data-join="${f.roomCode}">Gabung</button>` : ''}
-        ${f.online ? `<button class="btn-sm alt" data-invite="${f.code}">Undang</button>` : ''}
+        ${f.roomCode ? `<button class="btn-sm" data-join="${escapeHTML(f.roomCode)}">Gabung</button>` : ''}
+        ${f.online ? `<button class="btn-sm alt" data-invite="${escapeHTML(f.code)}">Undang</button>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -2972,7 +2972,7 @@ async function connectSocket() {
       if (modal) {
         modal.textContent = '';
         modal.innerHTML = `<div class="modal-box"><h3>📨 Undangan Server</h3>
-          <p><b>${escapeHTML(fromName)}</b> (${escapeHTML(fromCode)}) mengajak masuk room <b>${roomCode}</b></p>
+          <p><b>${escapeHTML(fromName)}</b> (${escapeHTML(fromCode)}) mengajak masuk room <b>${escapeHTML(roomCode)}</b></p>
           <div class="row" style="margin-top:10px">
             <button class="btn-main" id="inv-accept">Gabung</button>
             <button class="btn-sm alt" id="inv-decline">Tolak</button>
