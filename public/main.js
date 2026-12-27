@@ -2,9 +2,15 @@ import * as THREE from 'three';
 
 // ================= KONFIG =================
 // Ganti ke URL Railway setelah deploy backend
-const BACKEND_URL = localStorage.getItem('ambox_backend') || 'http://localhost:3000';
+const BACKEND_URL = (localStorage.getItem('ambox_backend') || 'https://ambox-production.up.railway.app').replace(/\/$/, '');
 
 const $ = (id) => document.getElementById(id);
+
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+}
 
 // ================= ERROR OVERLAY =================
 function showError(msg) {
@@ -2874,10 +2880,16 @@ async function connectSocket() {
         statusEl.textContent = '✅ Terhubung ke server online';
         setTimeout(() => statusEl.textContent = '', 1800);
       }
-      if (currentUser) {
-        socket.emit('registerProfile', {
-          username: currentUser.username, code: currentUser.code
-        });
+      if (currentUser?.username && currentUser?.password) {
+        try {
+          socket.emit('authenticateProfile', {
+            username: currentUser.username,
+            password: atob(currentUser.password),
+            code: currentUser.code
+          });
+        } catch (error) {
+          console.warn('Sesi lokal tidak dapat dipulihkan:', error);
+        }
       }
       socket.emit('setCharacter', { character: selectedCharacter });
       socket.emit('setCarModel', { carModel: selectedCar });
@@ -2899,10 +2911,10 @@ async function connectSocket() {
         : rooms.map(r => `
           <div class="list-row">
             <div>
-              <b>${r.name}</b>
-              <span class="badge-mode">${r.mode || 'free'}</span>
-              <span class="badge-code">${r.code}</span><br>
-              <small style="opacity:.75">Map: ${r.mapId || 'hillside'} • ${r.players}/${r.maxPlayers} pemain • by ${r.creator || 'Host'}</small>
+              <b>${escapeHTML(r.name)}</b>
+              <span class="badge-mode"> ${escapeHTML(r.mode || 'free')}</span>
+              <span class="badge-code"> ${escapeHTML(r.code)}</span><br>
+              <small style="opacity:.75">Map:  ${escapeHTML(r.mapId || 'hillside')} •  ${Number(r.players)||0}/${Number(r.maxPlayers)||16} pemain • by  ${escapeHTML(r.creator || 'Host')}</small>
             </div>
             <button class="btn-sm" data-room="${r.code}">Masuk</button>
           </div>
@@ -2955,11 +2967,11 @@ async function connectSocket() {
     });
 
     socket.on('friendInvite', ({ fromName, fromCode, roomCode }) => {
-      showToast(`📨 ${fromName} (${fromCode}) mengundang ke Room [${roomCode}]`, 4500);
+      showToast(`📨 ${escapeHTML(fromName)} (${escapeHTML(fromCode)}) mengundang ke Room [${roomCode}]`, 4500);
       const modal = $('invite-modal');
       if (modal) {
-        modal.innerHTML = `<div class="modal-box"><h3>📨 Undangan Server</h3>
-          <p><b>${fromName}</b> (${fromCode}) mengajak masuk room <b>${roomCode}</b></p>
+        modal.textContent = '';\n        modal.innerHTML = `<div class="modal-box"><h3>📨 Undangan Server</h3>
+          <p><b>${escapeHTML(fromName)}</b> (${escapeHTML(fromCode)}) mengajak masuk room <b>${roomCode}</b></p>
           <div class="row" style="margin-top:10px">
             <button class="btn-main" id="inv-accept">Gabung</button>
             <button class="btn-sm alt" id="inv-decline">Tolak</button>
@@ -2975,7 +2987,7 @@ async function connectSocket() {
 
     socket.on('worldCreated', world => {
       currentRoomInfo = world;
-      showToast(`🌍 Dunia dibuat! Kode server: ${world.code}`, 4200);
+      showToast(`🌍 Dunia dibuat! Kode server: ${escapeHTML(world.code)}`, 4200);
       // Isi form dengan data dunia
       if ($('w-name')) $('w-name').value = world.name;
       if ($('w-code')) $('w-code').value = world.code;
