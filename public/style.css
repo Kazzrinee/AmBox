@@ -592,3 +592,21 @@ body.in-game #game-canvas {
 @media (prefers-reduced-motion: reduce) {
   #game-canvas { scroll-behavior: auto; }
 }
+
+
+/* Accessible pause screen, above the game canvas and HUD. */
+#ambox-pause-overlay {
+  position: fixed; inset: 0; z-index: 10010; display: grid; place-items: center;
+  padding: 20px; background: rgba(3, 6, 14, .82); backdrop-filter: blur(8px);
+}
+#ambox-pause-overlay[hidden] { display: none !important; }
+#ambox-pause-overlay .pause-card {
+  width: min(360px, 100%); padding: 24px; border: 1px solid rgba(255,255,255,.18);
+  border-radius: 16px; background: #10182a; color: #f0f4ff; text-align: center;
+}
+#ambox-pause-overlay .pause-card p { margin: 10px 0 18px; opacity: .75; }
+#ambox-pause-overlay button {
+  display: block; width: 100%; margin-top: 9px; padding: 12px; border: 0;
+  border-radius: 9px; color: #fff; background: #315fa8; font: inherit; cursor: pointer;
+}
+#ambox-pause-overlay button:last-child { background: #394253; }
