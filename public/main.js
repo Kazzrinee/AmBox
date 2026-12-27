@@ -2164,6 +2164,9 @@ function exitVehicle() {
   inVehicle = null;
 }
 
+const vehicleForwardScratch = new THREE.Vector3();
+const vehicleSeatOffsetScratch = new THREE.Vector3();
+
 function updateVehicle(dt) {
   const v = inVehicle;
   let fwd = joyVec.y;
@@ -2187,8 +2190,8 @@ function updateVehicle(dt) {
     v.group.rotation.y -= v.steer * v.rotSpeed * dt * dir * Math.min(1, Math.abs(v.speed) / 6);
   }
 
-  const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(v.group.quaternion);
-  v.group.position.addScaledVector(forward, v.speed * dt);
+  vehicleForwardScratch.set(0, 0, 1).applyQuaternion(v.group.quaternion);
+  v.group.position.addScaledVector(vehicleForwardScratch, v.speed * dt);
   // Body roll and suspension react smoothly to steering and acceleration.
   const bodyLean = -v.steer * Math.min(0.075, Math.abs(v.speed) / Math.max(1, v.maxSpeed) * 0.075);
   v.group.rotation.z = THREE.MathUtils.damp(v.group.rotation.z, bodyLean, 5.5, dt);
@@ -2205,8 +2208,8 @@ function updateVehicle(dt) {
   localRig.root.position.copy(v.group.position);
   localRig.root.rotation.y = v.group.rotation.y;
 
-  const seatOffset = new THREE.Vector3(0.32, 1.38, 0.15).applyQuaternion(v.group.quaternion);
-  camera.position.copy(v.group.position).add(seatOffset);
+  vehicleSeatOffsetScratch.set(0.32, 1.38, 0.15).applyQuaternion(v.group.quaternion);
+  camera.position.copy(v.group.position).add(vehicleSeatOffsetScratch);
   camera.rotation.order = 'YXZ';
   camera.rotation.y = yaw;
   camera.rotation.x = pitch;
@@ -2896,6 +2899,8 @@ function spawnPolice() {
   }
 }
 
+const wantedDirectionScratch = new THREE.Vector3();
+
 function updateWanted(dt) {
   if (wantedLevel === 0) return;
 
@@ -2917,6 +2922,8 @@ function updateWanted(dt) {
   }
 
   const playerPos = inVehicle ? inVehicle.group.position : localRig.root.position;
+  const playerX = playerPos.x;
+  const playerZ = playerPos.z;
 
   policeUnits.forEach(p => {
     p.flashTimer += dt;
@@ -2926,29 +2933,37 @@ function updateWanted(dt) {
       p.sirenL.material.color.setHex(p.sirenR.material.color.getHex());
       p.sirenR.material.color.setHex(tmp);
     }
-    const dir = new THREE.Vector3().subVectors(playerPos, p.group.position);
-    dir.y = 0;
-    const dist = dir.length();
+    const dx = playerX - p.group.position.x;
+    const dz = playerZ - p.group.position.z;
+    const dist = Math.hypot(dx, dz);
     if (dist > 4) {
-      dir.normalize();
-      p.group.position.addScaledVector(dir, p.speed * dt);
-      p.group.rotation.y = Math.atan2(dir.x, dir.z);
+      const invDist = 1 / dist;
+      const dirX = dx * invDist;
+      const dirZ = dz * invDist;
+      p.group.position.x += dirX * p.speed * dt;
+      p.group.position.z += dirZ * p.speed * dt;
+      p.group.rotation.y = Math.atan2(dirX, dirZ);
     }
-    if (dist < 4.2 && !dead) damageLocalPlayer(14 * dt, dir.clone().normalize());
+    if (dist < 4.2 && !dead) {
+      const invDist = dist > 0 ? 1 / dist : 0;
+      damageLocalPlayer(14 * dt, wantedDirectionScratch.set(dx * invDist, 0, dz * invDist));
+    }
   });
 
   policeOfficers.forEach(o => {
     if (!o.alive) return;
-    const dir = new THREE.Vector3().subVectors(playerPos, o.rig.root.position);
-    dir.y = 0;
-    const dist = dir.length();
+    const dx = playerX - o.rig.root.position.x;
+    const dz = playerZ - o.rig.root.position.z;
+    const dist = Math.hypot(dx, dz);
+    const dirX = dist > 0 ? dx / dist : 0;
+    const dirZ = dist > 0 ? dz / dist : 0;
     if (dist > 16) {
-      dir.normalize();
-      o.rig.root.position.addScaledVector(dir, 5.2 * dt);
-      o.rig.root.rotation.y = Math.atan2(dir.x, dir.z);
+      o.rig.root.position.x += dirX * 5.2 * dt;
+      o.rig.root.position.z += dirZ * 5.2 * dt;
+      o.rig.root.rotation.y = Math.atan2(dirX, dirZ);
       animateRigWalk(o.rig, dt, 5.2, false);
     } else {
-      o.rig.root.rotation.y = Math.atan2(dir.x, dir.z);
+      o.rig.root.rotation.y = Math.atan2(dirX, dirZ);
       animateRigWalk(o.rig, dt, 0, true);
       o.shootTimer -= dt;
       if (o.shootTimer <= 0 && !dead) {
