@@ -18,8 +18,8 @@ permissions:
 jobs:
   validate:
     name: Syntax and backend smoke tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -73,3 +73,33 @@ jobs:
 
           curl --fail --show-error http://127.0.0.1:8080/health
           curl --fail --show-error http://127.0.0.1:8080/health/ready
+
+      - name: Install browser test dependencies
+        run: |
+          npm install --prefix tests --no-audit --no-fund
+          tests/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Browser smoke tests
+        run: |
+          python3 -m http.server 4173 --directory public > "$RUNNER_TEMP/ambox-static.log" 2>&1 &
+          SERVER_PID=$!
+          cleanup() {
+            kill "$SERVER_PID" 2>/dev/null || true
+            wait "$SERVER_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ready=0
+          for attempt in $(seq 1 20); do
+            if curl --silent --fail http://127.0.0.1:4173/ >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/ambox-static.log"
+            exit 1
+          fi
+
+          npm test --prefix tests
