@@ -3314,6 +3314,8 @@ function initThree() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.domElement.id = 'game-canvas';
+  renderer.domElement.setAttribute('aria-hidden', 'true');
   document.body.appendChild(renderer.domElement);
 
   clock = new THREE.Clock();
