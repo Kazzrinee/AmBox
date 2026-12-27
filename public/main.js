@@ -41,6 +41,70 @@ function mulberry32(a) {
 }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
+const SETTINGS_KEY = 'ambox_settings_v1';
+const DEFAULT_SETTINGS = {
+  quality: 'medium',
+  cameraStyle: 'standard',
+  fov: 78,
+  sensitivity: 1,
+  cameraShake: true,
+  crosshair: true,
+  volume: 70
+};
+let gameSettings = (() => {
+  try {
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
+  } catch { return { ...DEFAULT_SETTINGS }; }
+})();
+function saveGameSettings() {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(gameSettings));
+}
+function applyGameSettings() {
+  if (renderer) {
+    const scale = gameSettings.quality === 'low' ? 1 : gameSettings.quality === 'high' ? 2 : 1.5;
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, isTouchDevice ? Math.min(scale, 1.25) : scale));
+    renderer.shadowMap.enabled = gameSettings.quality !== 'low';
+    sunLight?.shadow?.mapSize?.setScalar?.(gameSettings.quality === 'high' && !isTouchDevice ? 2048 : 1024);
+    sunLight?.shadow?.map?.dispose?.();
+    sunLight?.shadow?.map && (sunLight.shadow.map = null);
+  }
+  const crosshair = $('crosshair');
+  if (crosshair) crosshair.classList.toggle('settings-hidden', !gameSettings.crosshair);
+}
+function syncSettingsUI() {
+  const fields = {
+    'setting-quality': gameSettings.quality,
+    'setting-camera': gameSettings.cameraStyle,
+    'setting-fov': gameSettings.fov,
+    'setting-sensitivity': gameSettings.sensitivity,
+    'setting-shake': gameSettings.cameraShake,
+    'setting-crosshair': gameSettings.crosshair,
+    'setting-volume': gameSettings.volume
+  };
+  for (const [id, value] of Object.entries(fields)) {
+    const el = $(id);
+    if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!value;
+    else el.value = String(value);
+  }
+  $('setting-fov-value') && ($('setting-fov-value').textContent = String(gameSettings.fov));
+  $('setting-sensitivity-value') && ($('setting-sensitivity-value').textContent = Number(gameSettings.sensitivity).toFixed(1) + '×');
+  $('setting-volume-value') && ($('setting-volume-value').textContent = gameSettings.volume + '%');
+}
+function openSettings() {
+  syncSettingsUI();
+  $('settings-modal')?.classList.remove('hidden');
+}
+function closeSettings() {
+  $('settings-modal')?.classList.add('hidden');
+}
+function updateSetting(key, value) {
+  gameSettings[key] = value;
+  saveGameSettings();
+  applyGameSettings();
+  syncSettingsUI();
+}
+
 function showToast(text, duration = 2400) {
   const box = $('toast-box');
   if (!box) return;
@@ -3181,7 +3245,7 @@ function setupTouchControls() {
     e.preventDefault();
     const dx = e.clientX - lx, dy = e.clientY - ly;
     lx = e.clientX; ly = e.clientY;
-    const sens = adsActive ? 0.003 : 0.0045;
+    const sens = (adsActive ? 0.003 : 0.0045) * Number(gameSettings.sensitivity || 1);
     yaw -= dx * sens;
     pitch -= dy * sens;
     pitch = clamp(pitch, -1.5, 1.5);
@@ -3250,7 +3314,8 @@ function updatePlayer(dt) {
 
   const movementSpeed = mag * maxSpd;
   animateRigWalk(localRig, dt, movementSpeed, adsActive);
-  const bobY = Math.abs(Math.sin(playerBob)) * (isTouchDevice ? 0.035 : 0.045);
+  const bobScale = gameSettings.cameraStyle === 'bodycam' ? 1.35 : 1;
+  const bobY = gameSettings.cameraShake ? Math.abs(Math.sin(playerBob)) * (isTouchDevice ? 0.035 : 0.045) * bobScale : 0;
   camera.position.set(
     localRig.root.position.x,
     localRig.root.position.y + (adsActive ? 1.58 : 1.64) + bobY,
@@ -3259,9 +3324,11 @@ function updatePlayer(dt) {
   camera.rotation.order = 'YXZ';
   camera.rotation.y = yaw;
   camera.rotation.x = pitch;
-  camera.rotation.z = Math.sin(playerBob * 0.5) * 0.004;
+  camera.rotation.z = gameSettings.cameraShake ? Math.sin(playerBob * 0.5) * (bodycam ? 0.009 : 0.004) : 0;
 
-  const targetFov = adsActive ? 54 : (sprint ? 78 : 74);
+  const bodycam = gameSettings.cameraStyle === 'bodycam';
+  const baseFov = Number(gameSettings.fov) || 78;
+  const targetFov = adsActive ? Math.max(48, baseFov - 22) : (sprint ? Math.min(100, baseFov + (bodycam ? 7 : 2)) : baseFov);
   if (Math.abs(camera.fov - targetFov) > 0.1) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 12);
     camera.updateProjectionMatrix();
@@ -3300,14 +3367,14 @@ function initThree() {
 
   scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x9aa9b6, 0.0018);
-  camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.04, 1800);
+  camera = new THREE.PerspectiveCamera(Number(gameSettings.fov), innerWidth / innerHeight, 0.04, 1800);
   camera.rotation.order = 'YXZ';
 
   renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setSize(innerWidth, innerHeight);
-  const qualityScale = isTouchDevice ? 1.25 : 1.75;
+  const qualityScale = gameSettings.quality === 'low' ? 1 : gameSettings.quality === 'high' ? 2 : 1.5;
   renderer.setPixelRatio(Math.min(devicePixelRatio, qualityScale));
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = gameSettings.quality !== 'low';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.info.autoReset = true;
   renderer.setClearColor(0x9bb8d0, 1);
@@ -3329,7 +3396,8 @@ function initThree() {
   sunLight = new THREE.DirectionalLight(0xfff2dd, 2.8);
   sunLight.position.set(70, 110, 50);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(isTouchDevice ? 1024 : 2048, isTouchDevice ? 1024 : 2048);
+  const shadowSize = gameSettings.quality === 'high' && !isTouchDevice ? 2048 : 1024;
+  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   sunLight.shadow.camera.left = -110;
   sunLight.shadow.camera.right = 110;
   sunLight.shadow.camera.top = 110;
@@ -3402,7 +3470,7 @@ function initThree() {
     document.addEventListener('mousemove', e => {
       if (document.pointerLockElement === renderer.domElement) {
         const dx = e.movementX, dy = e.movementY;
-        const sens = adsActive ? 0.0014 : 0.0022;
+        const sens = (adsActive ? 0.0014 : 0.0022) * Number(gameSettings.sensitivity || 1);
         yaw -= dx * sens;
         pitch -= dy * sens;
         pitch = clamp(pitch, -1.5, 1.5);
@@ -3413,6 +3481,7 @@ function initThree() {
   }
 
   try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+  applyGameSettings();
 }
 
 // ================= ANIMATE =================
@@ -3493,10 +3562,12 @@ function setupUI() {
   loadFriendsStorage();
   applyUserToGame();
   updateAccountUI();
+  syncSettingsUI();
 
   // Tab switch
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (!btn.dataset.tab) return;
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
       btn.classList.add('active');
@@ -3504,6 +3575,30 @@ function setupUI() {
       $('tab-' + tab)?.classList.remove('hidden');
 
     });
+  });
+
+  $('btn-open-settings')?.addEventListener('click', openSettings);
+  $('btn-settings-ingame')?.addEventListener('click', openSettings);
+  $('btn-close-settings')?.addEventListener('click', closeSettings);
+  $('settings-modal')?.addEventListener('click', e => {
+    if (e.target.id === 'settings-modal') closeSettings();
+  });
+  $('setting-quality')?.addEventListener('change', e => updateSetting('quality', e.target.value));
+  $('setting-camera')?.addEventListener('change', e => updateSetting('cameraStyle', e.target.value));
+  $('setting-fov')?.addEventListener('input', e => updateSetting('fov', clamp(Number(e.target.value), 65, 100)));
+  $('setting-sensitivity')?.addEventListener('input', e => updateSetting('sensitivity', clamp(Number(e.target.value), 0.5, 2)));
+  $('setting-shake')?.addEventListener('change', e => updateSetting('cameraShake', e.target.checked));
+  $('setting-crosshair')?.addEventListener('change', e => updateSetting('crosshair', e.target.checked));
+  $('setting-volume')?.addEventListener('input', e => updateSetting('volume', clamp(Number(e.target.value), 0, 100)));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('settings-modal')?.classList.contains('hidden')) closeSettings();
+  });
+  $('btn-reset-settings')?.addEventListener('click', () => {
+    gameSettings = { ...DEFAULT_SETTINGS };
+    saveGameSettings();
+    applyGameSettings();
+    syncSettingsUI();
+    showToast('Pengaturan dikembalikan ke default');
   });
 
   // Mode cards

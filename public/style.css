@@ -549,3 +549,40 @@ body.in-game #game-canvas {
 #menu.hidden {
   display: none !important;
 }
+
+
+/* ================= SETTINGS ================= */
+#settings-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10002;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: rgba(4, 7, 14, .82);
+  backdrop-filter: blur(8px);
+}
+.settings-box { width: min(560px, 94vw); max-height: min(86vh, 720px); overflow-y: auto; }
+.settings-heading, .settings-footer { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.settings-heading h2 { margin-top:4px; }
+.eyebrow { color:#9aa8bd; font-size:10px; letter-spacing:1.6px; }
+.settings-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.settings-grid label { gap:8px; color:#e8eeff; }
+.settings-grid select { min-height:40px; }
+.settings-grid input[type="range"] { accent-color:#f08a5d; padding:0; }
+.settings-toggles { display:flex; flex-direction:column; justify-content:center; gap:12px; }
+.settings-grid .setting-check { flex-direction:row; align-items:center; gap:9px; }
+.setting-check input { width:auto; accent-color:#f08a5d; }
+.settings-footer { border-top:1px solid rgba(255,255,255,.12); padding-top:12px; }
+.settings-footer p { color:#9aa8bd; font-size:11px; line-height:1.4; }
+#crosshair.settings-hidden { display:none !important; }
+#btn-settings-ingame { font-size:11px; }
+@media (max-width: 560px) {
+  .settings-grid { grid-template-columns:1fr; }
+  .settings-box { padding:14px; }
+  .settings-footer { align-items:flex-start; flex-direction:column; }
+}
+
+#settings-modal.hidden { display: none !important; }
