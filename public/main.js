@@ -142,6 +142,62 @@ let mobilePerfTotalMs = 0;
 let lastMobileFrameAt = 0;
 let mobileUiAccumulator = 0;
 
+// Opt-in diagnostics: append ?perf=1 to the game URL.
+const perfDiagnosticsEnabled = new URLSearchParams(window.location.search).get('perf') === '1';
+let perfOverlay = null;
+let perfSampleStart = 0;
+let perfSampleFrames = 0;
+let perfSampleFrameTime = 0;
+let perfLastPaint = 0;
+
+function initPerformanceOverlay() {
+  if (!perfDiagnosticsEnabled || perfOverlay) return;
+  perfOverlay = document.createElement('pre');
+  perfOverlay.id = 'ambox-performance-overlay';
+  perfOverlay.setAttribute('aria-live', 'off');
+  perfOverlay.style.cssText = [
+    'position:fixed', 'left:10px', 'bottom:10px', 'z-index:10020',
+    'margin:0', 'padding:8px 10px', 'max-width:calc(100vw - 20px)',
+    'border:1px solid rgba(255,255,255,.22)', 'border-radius:8px',
+    'background:rgba(5,10,18,.88)', 'color:#d9f3ff',
+    'font:11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace',
+    'white-space:pre-wrap', 'pointer-events:none'
+  ].join(';');
+  perfOverlay.textContent = 'AmBox performance diagnostics starting…';
+  document.body.appendChild(perfOverlay);
+}
+
+function updatePerformanceOverlay(frameDelta, now) {
+  if (!perfDiagnosticsEnabled || !perfOverlay || !renderer) return;
+  if (!Number.isFinite(frameDelta) || frameDelta <= 0) return;
+
+  if (!perfSampleStart) perfSampleStart = now;
+  perfSampleFrames++;
+  perfSampleFrameTime += frameDelta * 1000;
+  if (now - perfLastPaint < 500) return;
+
+  const elapsed = Math.max(1, now - perfSampleStart);
+  const fps = perfSampleFrames * 1000 / elapsed;
+  const averageFrameMs = perfSampleFrames ? perfSampleFrameTime / perfSampleFrames : 0;
+  const renderStats = renderer.info.render;
+  const memoryStats = renderer.info.memory;
+  const profile = isTouchDevice ? 'Touch' : 'Desktop';
+  const pixelRatio = renderer.getPixelRatio().toFixed(2);
+
+  perfOverlay.textContent = [
+    'AMBOX PERFORMANCE · ' + profile,
+    'FPS: ' + fps.toFixed(1) + '  |  Frame: ' + averageFrameMs.toFixed(1) + ' ms',
+    'Quality: ' + gameSettings.quality + '  |  Pixel ratio: ' + pixelRatio,
+    'Draw calls: ' + renderStats.calls + '  |  Triangles: ' + renderStats.triangles.toLocaleString(),
+    'GPU resources: ' + memoryStats.geometries + ' geometries · ' + memoryStats.textures + ' textures'
+  ].join('\n');
+
+  perfSampleStart = now;
+  perfSampleFrames = 0;
+  perfSampleFrameTime = 0;
+  perfLastPaint = now;
+}
+
 function getMobileBaseResolutionScale() {
   if (gameSettings.quality === 'high') return 0.9;
   if (gameSettings.quality === 'medium') return 0.78;
@@ -3666,6 +3722,7 @@ function initThree() {
   renderer.domElement.id = 'game-canvas';
   renderer.domElement.setAttribute('aria-hidden', 'true');
   document.body.appendChild(renderer.domElement);
+  initPerformanceOverlay();
 
   clock = new THREE.Clock();
   minimapCtx = $('minimap')?.getContext('2d');
@@ -3812,6 +3869,7 @@ function animate() {
   }
 
   renderAdvancedGraphics(dt, camera, renderer, scene);
+  updatePerformanceOverlay(frameDelta, now);
   };
   animationFrameId = requestAnimationFrame(frame);
 }
