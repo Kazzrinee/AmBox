@@ -1,0 +1,49 @@
+name: AmBox validation
+
+on:
+  push:
+    branches: [main, "feature/**", "fix/**", "docs/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check JavaScript syntax
+        run: |
+          node --check public/main.js
+          node --check server/server.js
+      - name: Validate package metadata
+        run: node -e "JSON.parse(require('fs').readFileSync('server/package.json','utf8')); console.log('server/package.json: valid')"
+      - name: Install backend dependencies
+        run: npm install --prefix server --no-audit --no-fund
+      - name: Backend health smoke test
+        env:
+          PORT: 8080
+          AMBOX_DATA_DIR: ${{ runner.temp }}/ambox-data
+          NODE_ENV: test
+        run: |
+          mkdir -p "$AMBOX_DATA_DIR"
+          node server/server.js > "$RUNNER_TEMP/ambox-server.log" 2>&1 &
+          SERVER_PID=$!
+          cleanup() {
+            kill "$SERVER_PID" 2>/dev/null || true
+            wait "$SERVER_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8080/health > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --show-error http://127.0.0.1:8080/health
+          curl --fail --show-error http://127.0.0.1:8080/health/ready
