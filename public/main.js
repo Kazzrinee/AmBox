@@ -2174,7 +2174,7 @@ async function connectSocket() {
       const io = mod.io;
       if (!io) throw new Error('io tidak ditemukan');
       socket = io(BACKEND_URL, {
-        transports: ['websocket'],
+        transports: ['polling', 'websocket'],
         query: {
           name: currentUser ? currentUser.username : (localStorage.getItem('ambox_guest_name') || 'Player'),
           code: currentUser ? currentUser.code : ''
