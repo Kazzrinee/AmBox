@@ -11,139 +11,262 @@ const PROFILES_FILE = path.join(__dirname, 'ambox_profiles.json');
 
 const app = express();
 app.use(express.json());
-app.get('/', (req, res) => res.send('Ambox v5 server aktif'));
+app.get('/', (req, res) => res.send('Ambox v6 server aktif — 3D Cars, Cities, Characters'));
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
   cors: { origin: '*', methods: ['GET', 'POST'] }
 });
 
-// ===== PERSISTENCE =====
+// ================= DEFAULT SEED DATA =================
+const DEFAULT_WORLDS = {
+  HILL01: {
+    code: 'HILL01',
+    name: 'Hillside Anime Town',
+    seed: 1001,
+    theme: 'day',
+    mapId: 'hillside',
+    density: 1.0,
+    grav: 22,
+    pvp: false,
+    cops: true,
+    ragdoll: true,
+    mode: 'free',
+    maxPlayers: 16,
+    creator: 'System',
+    createdAt: Date.now(),
+    savedAt: Date.now()
+  },
+  RAIL02: {
+    code: 'RAIL02',
+    name: 'Railway Suburb',
+    seed: 2002,
+    theme: 'day',
+    mapId: 'railway',
+    density: 1.2,
+    grav: 22,
+    pvp: true,
+    cops: true,
+    ragdoll: true,
+    mode: 'storyline',
+    maxPlayers: 16,
+    creator: 'System',
+    createdAt: Date.now(),
+    savedAt: Date.now()
+  },
+  METRO3: {
+    code: 'METRO3',
+    name: 'Downtown Metro Sandbox',
+    seed: 3003,
+    theme: 'night',
+    mapId: 'downtown',
+    density: 1.4,
+    grav: 22,
+    pvp: true,
+    cops: true,
+    ragdoll: true,
+    mode: 'sandbox',
+    maxPlayers: 24,
+    creator: 'System',
+    createdAt: Date.now(),
+    savedAt: Date.now()
+  }
+};
+
+// ================= PERSISTENCE =================
 let worlds = {};
 let profiles = {};
-try {
-  if (fs.existsSync(WORLDS_FILE)) worlds = JSON.parse(fs.readFileSync(WORLDS_FILE, 'utf8'));
-} catch {}
-try {
-  if (fs.existsSync(PROFILES_FILE)) profiles = JSON.parse(fs.readFileSync(PROFILES_FILE, 'utf8'));
-} catch {}
+
+function loadData() {
+  try {
+    if (fs.existsSync(WORLDS_FILE)) {
+      worlds = JSON.parse(fs.readFileSync(WORLDS_FILE, 'utf8')) || {};
+    }
+  } catch { worlds = {}; }
+
+  if (Object.keys(worlds).length === 0) {
+    worlds = { ...DEFAULT_WORLDS };
+    saveWorlds();
+  }
+
+  try {
+    if (fs.existsSync(PROFILES_FILE)) {
+      profiles = JSON.parse(fs.readFileSync(PROFILES_FILE, 'utf8')) || {};
+    }
+  } catch { profiles = {}; }
+}
 
 function saveWorlds() {
-  try { fs.writeFileSync(WORLDS_FILE, JSON.stringify(worlds, null, 2)); } catch {}
+  try { fs.writeFileSync(WORLDS_FILE, JSON.stringify(worlds, null, 2)); } catch (e) { console.warn('saveWorlds:', e.message); }
 }
 function saveProfiles() {
-  try { fs.writeFileSync(PROFILES_FILE, JSON.stringify(profiles, null, 2)); } catch {}
+  try { fs.writeFileSync(PROFILES_FILE, JSON.stringify(profiles, null, 2)); } catch (e) { console.warn('saveProfiles:', e.message); }
 }
+loadData();
 
-// ===== RUNTIME STATE =====
-const players = new Map();
-const codeToSocket = new Map();
-const activeRooms = new Map(); // code -> Set(socketId)
+// ================= RUNTIME STATE =================
+const players = new Map();      // socket.id -> player
+const codeToSocket = new Map(); // AMB-XXXX -> socket.id
+const activeRooms = new Map();  // code -> Set(socketId)
 
-function genCode() {
+function genServerCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let c = '';
   for (let i = 0; i < 6; i++) c += chars[Math.floor(Math.random() * chars.length)];
   return c;
 }
 
-function roomList() {
+function sanitizeCode(raw) {
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+
+function getRoomPlayerCount(code) {
+  return activeRooms.get(code)?.size || 0;
+}
+
+function publicRoomList() {
   return Object.values(worlds).map(w => ({
     code: w.code,
     name: w.name,
-    players: activeRooms.get(w.code)?.size || 0,
+    players: getRoomPlayerCount(w.code),
     maxPlayers: w.maxPlayers || 16,
-    theme: w.theme,
-    mode: w.mode,
-    creator: w.creator,
-    savedAt: w.savedAt
-  }));
-}
-
-function worldsListForBrowser() {
-  return Object.values(worlds).map(w => ({
-    code: w.code, name: w.name, mode: w.mode, theme: w.theme,
-    creator: w.creator, savedAt: w.savedAt,
-    players: activeRooms.get(w.code)?.size || 0
+    theme: w.theme || 'sunset',
+    mapId: w.mapId || 'hillside',
+    mode: w.mode || 'free',
+    creator: w.creator || 'Host',
+    savedAt: w.savedAt || Date.now()
   }));
 }
 
 function broadcastRooms() {
-  io.emit('roomsList', roomList());
+  const list = publicRoomList();
+  io.emit('roomsList', list);
+  io.emit('worldsList', list);
 }
 
 function serializePlayersInRoom(code) {
   const out = [];
   players.forEach((p, id) => {
-    if (p.roomCode === code) out.push([id, {
-      x: p.x, y: p.y, z: p.z, yaw: p.yaw, name: p.name, hp: p.hp,
-      character: p.character, inVehicle: p.inVehicle
-    }]);
+    if (p.roomCode === code) {
+      out.push([id, {
+        x: p.x, y: p.y, z: p.z, yaw: p.yaw,
+        name: p.name, hp: p.hp,
+        character: p.character,
+        carModel: p.carModel,
+        inVehicle: p.inVehicle
+      }]);
+    }
   });
   return out;
 }
 
-function moveToRoom(socket, code) {
-  const p = players.get(socket.id);
-  if (!p) return;
-  const prev = p.roomCode;
-  if (prev && prev !== code) {
-    activeRooms.get(prev)?.delete(socket.id);
-    socket.leave(prev);
-    socket.to(prev).emit('playerLeave', socket.id);
-  }
-  if (!activeRooms.has(code)) activeRooms.set(code, new Set());
-  activeRooms.get(code).add(socket.id);
-  p.roomCode = code;
-  socket.join(code);
-
-  const w = worlds[code];
-  socket.emit('roomJoined', w);
-  socket.emit('init', { id: socket.id, players: serializePlayersInRoom(code) });
-  socket.to(code).emit('playerJoin', [socket.id, {
-    x: p.x, y: p.y, z: p.z, yaw: p.yaw, name: p.name, hp: p.hp,
-    character: p.character
-  }]);
-  broadcastRooms();
+function broadcastPresence() {
+  const online = [];
+  codeToSocket.forEach((sid, code) => {
+    const p = players.get(sid);
+    if (p) {
+      online.push({
+        code,
+        name: p.name,
+        roomCode: p.roomCode,
+        character: p.character
+      });
+    }
+  });
+  io.emit('presence', online);
 }
 
-// ===== CONNECTION =====
+function moveSocketToRoom(socket, roomCode) {
+  const p = players.get(socket.id);
+  if (!p) return;
+
+  const prevCode = p.roomCode;
+  if (prevCode && prevCode !== roomCode) {
+    activeRooms.get(prevCode)?.delete(socket.id);
+    socket.leave(prevCode);
+    socket.to(prevCode).emit('playerLeave', socket.id);
+    if (getRoomPlayerCount(prevCode) === 0 && !DEFAULT_WORLDS[prevCode]) {
+      // keep saved worlds persistent; just clear active room set
+      activeRooms.delete(prevCode);
+    }
+  }
+
+  if (!activeRooms.has(roomCode)) activeRooms.set(roomCode, new Set());
+  activeRooms.get(roomCode).add(socket.id);
+  p.roomCode = roomCode;
+  p.x = 0; p.y = 0; p.z = 0; p.yaw = 0;
+  socket.join(roomCode);
+
+  const world = worlds[roomCode];
+  socket.emit('roomJoined', world);
+  socket.emit('init', {
+    id: socket.id,
+    players: serializePlayersInRoom(roomCode)
+  });
+
+  socket.to(roomCode).emit('playerJoin', [socket.id, {
+    x: p.x, y: p.y, z: p.z, yaw: p.yaw,
+    name: p.name, hp: p.hp,
+    character: p.character,
+    carModel: p.carModel,
+    inVehicle: p.inVehicle
+  }]);
+
+  broadcastRooms();
+  broadcastPresence();
+}
+
+// ================= SOCKET CONNECTION =================
 io.on('connection', (socket) => {
   const qName = String(socket.handshake.query.name || 'Player').slice(0, 16);
   const qCode = String(socket.handshake.query.code || '').toUpperCase();
+  const qChar = String(socket.handshake.query.character || 'ghost');
+  const qCar = String(socket.handshake.query.carModel || 'e30');
 
   players.set(socket.id, {
-    id: socket.id, name: qName, code: qCode || null,
-    x: 0, y: 0, z: 0, yaw: 0, hp: 100, inVehicle: false,
-    character: 'ghost', roomCode: null
+    id: socket.id,
+    name: qName,
+    code: qCode || null,
+    x: 0, y: 0, z: 0, yaw: 0,
+    hp: 100,
+    inVehicle: false,
+    character: qChar,
+    carModel: qCar,
+    roomCode: null
   });
+
   if (qCode) codeToSocket.set(qCode, socket.id);
 
-  // selalu kirim daftar room saat connect
-  socket.emit('roomsList', roomList());
-  socket.emit('worldsList', worldsListForBrowser());
+  // Kirim daftar dunia/server langsung saat connect biar tidak pernah kosong
+  socket.emit('roomsList', publicRoomList());
+  socket.emit('worldsList', publicRoomList());
+  socket.emit('presence', []);
 
-  // ===== PROFILES =====
+  // ================= PROFIL AKUN =================
   socket.on('registerProfile', ({ username, password, code }) => {
     const uname = String(username || '').trim().slice(0, 14);
     if (uname.length < 3) return socket.emit('profileError', 'Username minimal 3 karakter');
-    const key = uname.toLowerCase();
-    const ucode = String(code || '').toUpperCase();
-    const existing = profiles[key];
+    const pass = String(password || '');
+    if (pass.length < 3) return socket.emit('profileError', 'Password minimal 3 karakter');
 
-    if (existing && existing.password && existing.password !== password) {
+    const key = uname.toLowerCase();
+    const existing = profiles[key];
+    if (existing && existing.password && existing.password !== pass) {
       return socket.emit('profileError', 'Username sudah dipakai');
     }
 
+    const ucode = String(code || existing?.code || '').toUpperCase();
     profiles[key] = {
       username: uname,
-      password: password || '',
-      code: ucode || existing?.code || '',
+      password: pass,
+      code: ucode || ('AMB-' + genServerCode().slice(0, 4)),
       money: existing?.money ?? 500,
       kills: existing?.kills ?? 0,
       level: existing?.level ?? 1,
       unlockedWeapons: existing?.unlockedWeapons ?? ['pistol'],
-      character: existing?.character || 'ghost',
+      unlockedCars: existing?.unlockedCars ?? ['e30', 'supra', 'hellcat'],
+      character: existing?.character || qChar,
+      carModel: existing?.carModel || qCar,
       speedMultiplier: existing?.speedMultiplier ?? 1,
       maxHp: existing?.maxHp ?? 100,
       updatedAt: Date.now()
@@ -160,11 +283,32 @@ io.on('connection', (socket) => {
     broadcastPresence();
   });
 
+  socket.on('loginProfile', ({ username, password, code }) => {
+    const key = String(username || '').trim().toLowerCase();
+    const existing = profiles[key];
+    if (!existing) return socket.emit('profileError', 'Akun tidak ditemukan');
+    if (existing.password && existing.password !== String(password || '')) {
+      return socket.emit('profileError', 'Password salah');
+    }
+    const ucode = String(code || existing.code || '').toUpperCase();
+    existing.code = ucode || existing.code;
+    saveProfiles();
+
+    const p = players.get(socket.id);
+    if (p) {
+      p.name = existing.username;
+      if (existing.code) p.code = existing.code;
+    }
+    if (existing.code) codeToSocket.set(existing.code, socket.id);
+    socket.emit('profileLoaded', existing);
+    broadcastPresence();
+  });
+
   socket.on('fetchProfile', ({ username }) => {
     const key = String(username || '').trim().toLowerCase();
-    const p = profiles[key];
-    if (!p) return socket.emit('profileError', 'Profil tidak ditemukan');
-    socket.emit('profileLoaded', p);
+    const existing = profiles[key];
+    if (!existing) return socket.emit('profileError', 'Profil tidak ditemukan');
+    socket.emit('profileLoaded', existing);
   });
 
   socket.on('saveProfile', (data) => {
@@ -179,27 +323,24 @@ io.on('connection', (socket) => {
       kills: Number(data.kills) || 0,
       level: Number(data.level) || 1,
       unlockedWeapons: Array.isArray(data.unlockedWeapons)
-        ? data.unlockedWeapons.slice(0, 12) : existing.unlockedWeapons || ['pistol'],
+        ? data.unlockedWeapons.slice(0, 12)
+        : (existing.unlockedWeapons || ['pistol']),
+      unlockedCars: Array.isArray(data.unlockedCars)
+        ? data.unlockedCars.slice(0, 12)
+        : (existing.unlockedCars || ['e30', 'supra', 'hellcat']),
       character: data.character || existing.character || 'ghost',
+      carModel: data.carModel || existing.carModel || 'e30',
       speedMultiplier: Number(data.speedMultiplier) || existing.speedMultiplier || 1,
       maxHp: Number(data.maxHp) || existing.maxHp || 100,
       updatedAt: Date.now()
     };
     saveProfiles();
     if (data.code) codeToSocket.set(data.code, socket.id);
+    socket.emit('profileSaved', profiles[key]);
     broadcastPresence();
   });
 
-  // ===== FRIENDS =====
-  function broadcastPresence() {
-    const online = [];
-    codeToSocket.forEach((sid, code) => {
-      const p = players.get(sid);
-      if (p) online.push({ code, name: p.name, roomCode: p.roomCode });
-    });
-    io.emit('presence', online);
-  }
-
+  // ================= TEMAN =================
   socket.on('lookupFriend', ({ code }) => {
     const c = String(code || '').toUpperCase();
     const sid = codeToSocket.get(c);
@@ -218,7 +359,26 @@ io.on('connection', (socket) => {
         }
       }
     }
-    socket.emit('friendLookupResult', { code: c, username: name || 'Tidak ditemukan', online, roomCode });
+    socket.emit('friendLookupResult', {
+      code: c,
+      username: name || 'Tidak ditemukan',
+      online,
+      roomCode
+    });
+  });
+
+  socket.on('watchFriend', ({ code }) => {
+    const c = String(code || '').toUpperCase();
+    const sid = codeToSocket.get(c);
+    const online = !!sid;
+    let name = '';
+    let roomCode = null;
+    if (online) {
+      const p = players.get(sid);
+      name = p?.name || '';
+      roomCode = p?.roomCode || null;
+    }
+    socket.emit('friendStatus', { code: c, username: name, online, roomCode });
   });
 
   socket.on('inviteFriend', ({ code, roomCode }) => {
@@ -235,69 +395,85 @@ io.on('connection', (socket) => {
     });
   });
 
-  // ===== WORLDS =====
-  socket.on('createWorld', (cfg) => {
-    let code = String(cfg.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (code.length !== 6) code = genCode();
-    while (worlds[code]) code = genCode();
+  // ================= DUNIA / SERVER =================
+  socket.on('createWorld', (cfg = {}) => {
+    let code = sanitizeCode(cfg.code);
+    if (code.length !== 6 || worlds[code]) {
+      do { code = genServerCode(); } while (worlds[code]);
+    }
 
-    const w = {
+    const me = players.get(socket.id);
+    const world = {
       code,
       name: String(cfg.name || 'Ambox World').slice(0, 24),
       seed: Number.isFinite(Number(cfg.seed)) ? Number(cfg.seed) : Math.floor(Math.random() * 99999),
       theme: ['sunset', 'day', 'night', 'storm'].includes(cfg.theme) ? cfg.theme : 'sunset',
+      mapId: ['hillside', 'railway', 'downtown', 'logo'].includes(cfg.mapId) ? cfg.mapId : 'hillside',
       density: Math.max(0.4, Math.min(2, Number(cfg.density) || 1)),
       grav: Math.max(5, Math.min(25, Number(cfg.grav) || 22)),
       pvp: cfg.pvp !== false,
       cops: cfg.cops !== false,
       ragdoll: cfg.ragdoll !== false,
       mode: ['free', 'storyline', 'sandbox'].includes(cfg.mode) ? cfg.mode : 'free',
-      maxPlayers: Math.min(32, Number(cfg.maxPlayers) || 16),
-      creator: players.get(socket.id)?.name || 'Host',
+      maxPlayers: Math.min(32, Math.max(2, Number(cfg.maxPlayers) || 16)),
+      creator: me?.name || 'Host',
       createdAt: Date.now(),
       savedAt: Date.now()
     };
-    worlds[code] = w;
+
+    worlds[code] = world;
     saveWorlds();
 
-    socket.emit('worldCreated', w);
+    socket.emit('worldCreated', world);
     broadcastRooms();
-    io.emit('worldsList', worldsListForBrowser());
-    moveToRoom(socket, code);
+    moveSocketToRoom(socket, code);
   });
 
-  socket.on('updateWorld', (cfg) => {
-    const c = String(cfg.code || '').toUpperCase();
+  socket.on('updateWorld', (cfg = {}) => {
+    const c = sanitizeCode(cfg.code);
     if (!worlds[c]) return;
-    const hostName = players.get(socket.id)?.name;
-    if (worlds[c].creator !== hostName) return;
+    const me = players.get(socket.id);
+    if (worlds[c].creator !== me?.name && worlds[c].creator !== 'System') return;
+
     worlds[c] = {
       ...worlds[c],
       name: String(cfg.name || worlds[c].name).slice(0, 24),
-      seed: Number(cfg.seed) || worlds[c].seed,
-      theme: cfg.theme || worlds[c].theme,
-      density: Number(cfg.density) || worlds[c].density,
-      grav: Number(cfg.grav) || worlds[c].grav,
+      seed: Number.isFinite(Number(cfg.seed)) ? Number(cfg.seed) : worlds[c].seed,
+      theme: ['sunset', 'day', 'night', 'storm'].includes(cfg.theme) ? cfg.theme : worlds[c].theme,
+      mapId: ['hillside', 'railway', 'downtown', 'logo'].includes(cfg.mapId) ? cfg.mapId : worlds[c].mapId,
+      density: Math.max(0.4, Math.min(2, Number(cfg.density) || worlds[c].density)),
+      grav: Math.max(5, Math.min(25, Number(cfg.grav) || worlds[c].grav)),
       pvp: cfg.pvp !== false,
       cops: cfg.cops !== false,
       ragdoll: cfg.ragdoll !== false,
-      mode: cfg.mode || worlds[c].mode,
+      mode: ['free', 'storyline', 'sandbox'].includes(cfg.mode) ? cfg.mode : worlds[c].mode,
+      maxPlayers: Math.min(32, Math.max(2, Number(cfg.maxPlayers) || worlds[c].maxPlayers)),
       savedAt: Date.now()
     };
     saveWorlds();
-    io.emit('worldsList', worldsListForBrowser());
+    socket.emit('worldUpdated', worlds[c]);
+    broadcastRooms();
+  });
+
+  socket.on('deleteWorld', ({ code }) => {
+    const c = sanitizeCode(code);
+    if (!worlds[c]) return;
+    const me = players.get(socket.id);
+    if (worlds[c].creator !== me?.name) return;
+    delete worlds[c];
+    saveWorlds();
     broadcastRooms();
   });
 
   socket.on('joinWorld', ({ code }) => {
-    const c = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const c = sanitizeCode(code);
     if (c.length !== 6) {
-      return socket.emit('joinError', 'Kode server harus 6 karakter');
+      return socket.emit('joinError', 'Kode server harus 6 karakter (contoh: A7K2M9)');
     }
     if (!worlds[c]) {
-      return socket.emit('joinError', 'Kode server tidak ditemukan: ' + c);
+      return socket.emit('joinError', 'Server dengan kode ' + c + ' tidak ditemukan');
     }
-    moveToRoom(socket, c);
+    moveSocketToRoom(socket, c);
   });
 
   socket.on('leaveWorld', () => {
@@ -311,23 +487,25 @@ io.on('connection', (socket) => {
     broadcastRooms();
   });
 
-  socket.on('deleteWorld', ({ code }) => {
-    const c = String(code || '').toUpperCase();
-    if (!worlds[c]) return;
-    if (worlds[c].creator !== players.get(socket.id)?.name) return;
-    delete worlds[c];
-    saveWorlds();
-    io.emit('worldsList', worldsListForBrowser());
-    broadcastRooms();
-  });
-
-  // ===== GAMEPLAY =====
+  // ================= KARAKTER & MOBIL =================
   socket.on('setCharacter', ({ character }) => {
     const p = players.get(socket.id);
-    if (p) p.character = character;
+    if (p) {
+      p.character = String(character || 'ghost');
+      socket.emit('characterSet', p.character);
+    }
   });
 
-  socket.on('move', (data) => {
+  socket.on('setCarModel', ({ carModel }) => {
+    const p = players.get(socket.id);
+    if (p) {
+      p.carModel = String(carModel || 'e30');
+      socket.emit('carModelSet', p.carModel);
+    }
+  });
+
+  // ================= GAMEPLAY SYNC =================
+  socket.on('move', (data = {}) => {
     const p = players.get(socket.id);
     if (!p) return;
     p.x = Number(data.x) || 0;
@@ -335,13 +513,20 @@ io.on('connection', (socket) => {
     p.z = Number(data.z) || 0;
     p.yaw = Number(data.yaw) || 0;
     p.inVehicle = !!data.inVehicle;
+    if (data.carModel) p.carModel = data.carModel;
     if (p.roomCode) socket.to(p.roomCode).emit('playerMove', [socket.id, data]);
   });
 
-  socket.on('shoot', (data) => {
+  socket.on('shoot', (data = {}) => {
     const p = players.get(socket.id);
     if (!p || !p.roomCode) return;
     socket.to(p.roomCode).emit('playerShoot', [socket.id, data]);
+  });
+
+  socket.on('useAbility', (data = {}) => {
+    const p = players.get(socket.id);
+    if (!p || !p.roomCode) return;
+    socket.to(p.roomCode).emit('playerAbility', [socket.id, data]);
   });
 
   socket.on('hit', ({ targetId, damage }) => {
@@ -349,23 +534,37 @@ io.on('connection', (socket) => {
     const target = players.get(targetId);
     if (!attacker || !target) return;
     if (attacker.roomCode !== target.roomCode) return;
+
     const world = worlds[attacker.roomCode];
     if (world && !world.pvp) return;
 
-    target.hp -= Number(damage) || 25;
-    io.to(targetId).emit('takeDamage', { from: socket.id, damage: Number(damage) || 25, hp: target.hp });
+    const dmg = Number(damage) || 25;
+    target.hp -= dmg;
+    io.to(targetId).emit('takeDamage', { from: socket.id, damage: dmg, hp: target.hp });
 
     if (target.hp <= 0) {
-      const dir = { x: target.x - attacker.x, y: 0, z: target.z - attacker.z };
+      const dir = {
+        x: target.x - attacker.x,
+        y: 0,
+        z: target.z - attacker.z
+      };
       io.to(target.roomCode).emit('playerDied', {
-        id: targetId, killer: socket.id, killerName: attacker.name, dir
+        id: targetId,
+        killer: socket.id,
+        killerName: attacker.name,
+        dir
       });
-      target.hp = 100; target.x = 0; target.y = 0; target.z = 0;
+      target.hp = 100;
+      target.x = 0; target.y = 0; target.z = 0;
       setTimeout(() => {
         if (players.has(targetId)) {
           const t = players.get(targetId);
           io.to(t.roomCode).emit('playerRespawn', [targetId, {
-            x: 0, y: 0, z: 0, yaw: 0, name: t.name, hp: 100, character: t.character
+            x: t.x, y: t.y, z: t.z, yaw: t.yaw,
+            name: t.name, hp: t.hp,
+            character: t.character,
+            carModel: t.carModel,
+            inVehicle: false
           }]);
         }
       }, 2000);
@@ -378,6 +577,7 @@ io.on('connection', (socket) => {
     io.to(p.roomCode).emit('missionDone', { id: socket.id, missionId });
   });
 
+  // ================= DISCONNECT =================
   socket.on('disconnect', () => {
     const p = players.get(socket.id);
     if (p) {
@@ -387,6 +587,9 @@ io.on('connection', (socket) => {
       if (p.roomCode) {
         activeRooms.get(p.roomCode)?.delete(socket.id);
         socket.to(p.roomCode).emit('playerLeave', socket.id);
+        if (getRoomPlayerCount(p.roomCode) === 0 && !DEFAULT_WORLDS[p.roomCode]) {
+          activeRooms.delete(p.roomCode);
+        }
       }
     }
     players.delete(socket.id);
@@ -397,5 +600,5 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 3000;
 httpServer.listen(PORT, () => {
-  console.log(`Ambox v5 server: http://localhost:${PORT}`);
+  console.log(`Ambox v6 server aktif di http://localhost:${PORT}`);
 });
