@@ -44,7 +44,7 @@ try {
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
-    await page.locator('#quick-buttons #btn-settings-ingame').click();
+    await page.getByRole('button', { name: '⚙️ Settings' }).click();
     await page.locator('#settings-modal').waitFor({ state: 'visible' });
     for (const quality of ['medium', 'low', 'high']) {
       await page.locator('#setting-quality').selectOption(quality);
