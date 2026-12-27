@@ -414,3 +414,10 @@ button:active { transform: scale(0.97); }
   #mission-bar { top: 34px; font-size: 11px; padding: 5px 12px; max-width: 48vw; }
   .shop-grid { grid-template-columns: 1fr; }
 }
+
+#preview360-wrap {
+  position: relative;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+#preview360-canvas { cursor: grab; }
+#preview360-canvas:active { cursor: grabbing; }
