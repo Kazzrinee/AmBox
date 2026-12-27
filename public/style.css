@@ -498,3 +498,43 @@ button:active { transform: scale(0.97); }
 @media (max-width: 420px) {
   .chars-grid, .cars-grid, .maps-grid { grid-template-columns: 1fr; }
 }
+
+/* ================= REALISM / MOTION POLISH ================= */
+.card, .char-card, .car-card, .map-card, .mode-card {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+.char-card, .car-card, .map-card {
+  transition: transform .22s ease, border-color .22s ease,
+    background-color .22s ease, box-shadow .22s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .char-card:hover, .car-card:hover, .map-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(0,229,255,.58);
+    box-shadow: 0 12px 28px rgba(0,0,0,.28);
+  }
+}
+.preview-stage {
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 50% 100%, rgba(0,229,255,.12), transparent 62%),
+    linear-gradient(180deg, rgba(255,255,255,.035), rgba(0,0,0,.18));
+}
+#preview-canvas {
+  touch-action: pan-y;
+  filter: drop-shadow(0 12px 16px rgba(0,0,0,.28));
+}
+button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid #00e5ff;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
