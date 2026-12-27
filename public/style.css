@@ -584,3 +584,5 @@ body.in-game #game-canvas {
   .settings-box { padding:14px; }
   .settings-footer { align-items:flex-start; flex-direction:column; }
 }
+
+#settings-modal.hidden { display: none !important; }
