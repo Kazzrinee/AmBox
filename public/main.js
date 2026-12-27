@@ -2772,6 +2772,7 @@ function startGame(selectedMode) {
   document.getElementById('killfeed')?.classList.remove('hidden');
 
   mode = selectedMode || 'local';
+  document.body.classList.add('in-game');
 
   if (!renderer) {
     initThree();
