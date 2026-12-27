@@ -9,14 +9,38 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(process.env.AMBOX_DATA_DIR || __dirname);
 fs.mkdirSync(DATA_DIR, { recursive: true });
+// Migrate existing JSON saves into the persistent mount on first boot.
+for (const filename of ['ambox_worlds.json', 'ambox_profiles.json']) {
+  const legacyPath = path.join(__dirname, filename);
+  const persistentPath = path.join(DATA_DIR, filename);
+  if (legacyPath !== persistentPath && fs.existsSync(legacyPath) && !fs.existsSync(persistentPath)) {
+    fs.copyFileSync(legacyPath, persistentPath, fs.constants.COPYFILE_EXCL);
+    console.log(JSON.stringify({ event: 'data_migrated', filename }));
+  }
+}
 const WORLDS_FILE = path.join(DATA_DIR, 'ambox_worlds.json');
 const PROFILES_FILE = path.join(DATA_DIR, 'ambox_profiles.json');
 
 const app = express();
 app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
 app.use(express.json({ limit: '32kb' }));
 app.get('/', (_req, res) => res.send('Ambox v6 server aktif — 3D Cars, Cities, Characters'));
 app.get('/health', (_req, res) => res.status(200).json({ ok: true, service: 'ambox', uptime: Math.round(process.uptime()) }));
+app.get('/health/ready', (_req, res) => {
+  try {
+    fs.accessSync(DATA_DIR, fs.constants.R_OK | fs.constants.W_OK);
+    return res.status(200).json({ ok: true, storage: 'ready' });
+  } catch {
+    return res.status(503).json({ ok: false, storage: 'unavailable' });
+  }
+});
 
 const configuredOrigins = (process.env.FRONTEND_ORIGINS || '').split(',').map(v => v.trim()).filter(Boolean);
 const httpServer = createServer(app);
@@ -598,7 +622,15 @@ io.on('connection', (socket) => {
   });
 });
 
-const PORT = process.env.PORT || 3000;
-httpServer.listen(PORT, () => {
-  console.log(`Ambox v6 server aktif di http://localhost:${PORT}`);
+const PORT = Number(process.env.PORT) || 8080;
+httpServer.listen(PORT, '0.0.0.0', () => {
+  console.log(JSON.stringify({ event: 'server_ready', port: PORT, dataDir: DATA_DIR, environment: process.env.NODE_ENV || 'development' }));
 });
+
+function shutdown(signal) {
+  console.log(JSON.stringify({ event: 'server_shutdown', signal }));
+  io.close(() => httpServer.close(() => process.exit(0)));
+  setTimeout(() => process.exit(1), 10000).unref();
+}
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+process.once('SIGINT', () => shutdown('SIGINT'));
