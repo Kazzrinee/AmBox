@@ -3,166 +3,175 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AMBOX — Open World FPS</title>
+  <title>Ambox — Open World Multiplayer</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- MENU UTAMA DENGAN DIORAMA 3D SENJA SEPERTI FOTO -->
-  <canvas id="menu-canvas"></canvas>
-
-  <div id="menu" class="overlay">
-    <div class="menu-top">
-      <div class="logo-wrap">
-        <h1 class="ambox-logo">AMBOX</h1>
-      </div>
-      <p class="tagline">OPEN WORLD • FIRST PERSON • SANDBOX MULTIPLAYER</p>
+  <!-- ================= MENU UTAMA ================= -->
+  <div id="menu">
+    <div class="logo-wrap">
+      <!-- Jika kamu menaruh file foto logo sebagai logo.jpg di folder public, akan dipakai otomatis -->
+      <img id="logo-img" src="logo.jpg" alt="AMBOX"
+           onerror="this.style.display='none';document.getElementById('logo-svg').style.display='block'">
+      <!-- Replika SVG dari Foto 1: langit sunset ungu->oranye, matahari, gedung kiri, menara kanan, AMBOX -->
+      <svg id="logo-svg" viewBox="0 0 800 420" xmlns="http://www.w3.org/2000/svg" style="display:none;">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#6a2c70"/>
+            <stop offset="35%" stop-color="#b83b5e"/>
+            <stop offset="68%" stop-color="#f08a5d"/>
+            <stop offset="100%" stop-color="#f9d56e"/>
+          </linearGradient>
+          <linearGradient id="sunG" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fff7c2"/>
+            <stop offset="100%" stop-color="#ffb347"/>
+          </linearGradient>
+          <linearGradient id="txtG" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="60%" stop-color="#ffeeb2"/>
+            <stop offset="100%" stop-color="#f7c873"/>
+          </linearGradient>
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="6" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <rect width="800" height="420" fill="url(#sky)"/>
+        <circle cx="520" cy="295" r="68" fill="url(#sunG)" opacity="0.95" filter="url(#glow)"/>
+        <path d="M0 330 Q180 300 340 325 T800 320 L800 420 L0 420 Z" fill="#3a243b"/>
+        <path d="M0 360 Q260 335 520 355 T800 350 L800 420 L0 420 Z" fill="#241526"/>
+        <polygon points="0,240 135,270 135,360 0,360" fill="#4f2d4f"/>
+        <rect x="28" y="280" width="34" height="42" fill="#ffcf7c" opacity="0.85"/>
+        <polygon points="138,300 215,318 215,360 138,360" fill="#6b3e52"/>
+        <rect x="715" y="250" width="38" height="110" fill="#8c4a56"/>
+        <rect x="704" y="230" width="60" height="24" rx="3" fill="#703846"/>
+        <rect x="722" y="258" width="24" height="16" fill="#ffe4a3" opacity="0.9"/>
+        <g filter="url(#glow)" transform="skewX(-10) translate(50,0)">
+          <text x="375" y="220" text-anchor="middle"
+                font-family="system-ui,Impact,Arial Black,sans-serif"
+                font-weight="900" font-size="126" fill="url(#txtG)" letter-spacing="4">AMBOX</text>
+        </g>
+      </svg>
     </div>
+    <p class="tagline">OPEN-WORLD FPS • CUSTOM SERVERS • FRIENDS • RAGDOLL</p>
 
-    <div id="menu-status" class="status-pill"></div>
-
-    <div class="menu-buttons">
-      <button id="btnLocal" class="btn-primary">MAIN LOKAL (OFFLINE)</button>
-      <button id="btnMultiplayer" class="btn-accent">MULTIPLAYER & SERVER</button>
-      <button id="btnProfile" class="btn-secondary">PROFIL, TEMAN & PROYEK</button>
-    </div>
-
-    <div class="profile-mini" id="menu-profile-mini">
-      Belum login • Guest
-    </div>
-  </div>
-
-  <!-- MODAL PROFIL / AKUN / TEMAN / PROYEK -->
-  <div id="modal-profile" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2>PROFIL & TEMAN</h2>
-        <button class="close-btn" data-close="modal-profile">✕</button>
-      </div>
-
-      <div id="auth-box">
-        <div class="row">
-          <input id="authUser" placeholder="Username (3-16 huruf)" maxlength="16">
-          <input id="authPass" type="password" placeholder="Password" maxlength="32">
-        </div>
-        <div class="row">
-          <button id="btnLogin" class="btn-primary">LOGIN</button>
-          <button id="btnRegister" class="btn-accent">DAFTAR AKUN</button>
-          <button id="btnGuest" class="btn-secondary">GUEST LOKAL</button>
-        </div>
-        <p class="hint-text">Akun menyimpan proyek dasar, kode teman, uang, dan server dunia kamu.</p>
-      </div>
-
-      <div id="user-panel" class="hidden">
-        <div class="code-card">
-          <div>
-            <span class="label">KODE TEMAN KAMU</span>
-            <div id="myFriendCode" class="friend-code">AMB-000000</div>
-          </div>
-          <button id="btnCopyCode" class="btn-small">SALIN KODE</button>
-        </div>
-
-        <div class="stats-grid">
-          <div><span>Uang</span><strong id="profMoney">$0</strong></div>
-          <div><span>Kills</span><strong id="profKills">0</strong></div>
-          <div><span>Misi</span><strong id="profMissions">0</strong></div>
-          <div><span>Rank</span><strong id="profRank">Pemula</strong></div>
-        </div>
-
-        <div class="section-title">TAMBAH TEMAN VIA KODE</div>
-        <div class="row">
-          <input id="friendCodeInput" placeholder="Contoh: AMB-7X4K9" maxlength="12">
-          <button id="btnAddFriend" class="btn-accent">TAMBAH</button>
-        </div>
-        <div id="friendFeedback" class="hint-text"></div>
-
-        <div class="section-title">DAFTAR TEMAN</div>
-        <div id="friendsList" class="friends-list"></div>
-
-        <div class="section-title">PROYEK DASAR & DUNIA PRIBADI</div>
-        <div class="project-box">
-          <label>Nama Dunia / Proyek</label>
-          <input id="worldNameInput" value="Basis Ambox Senja">
-          <label>Seed Dunia (0-99999)</label>
-          <input id="worldSeedInput" type="number" value="1337">
-          <label>Suasana</label>
-          <select id="worldTimeSelect">
-            <option value="sunset">Senja Ungu-Oranye (Foto Logo)</option>
-            <option value="noon">Siang Cerah</option>
-            <option value="night">Malam Neon</option>
-          </select>
-          <label>Kepadatan Gedung (0-100)</label>
-          <input id="worldDensityInput" type="range" min="20" max="100" value="70">
-          <label>Lokasi Base Pengguna</label>
+    <div class="menu-grid">
+      <!-- KOLOM KIRI: AKUN & TEMAN -->
+      <div class="card">
+        <h3>👤 Profil Pengguna</h3>
+        <div id="account-box">
+          <input id="inp-user" placeholder="Username (maks 14)" maxlength="14">
+          <input id="inp-pass" type="password" placeholder="Password / PIN">
           <div class="row">
-            <input id="baseXInput" type="number" value="0" placeholder="X">
-            <input id="baseZInput" type="number" value="-20" placeholder="Z">
+            <button id="btn-register" class="btn-sm">Daftar Akun</button>
+            <button id="btn-login" class="btn-sm alt">Login</button>
+          </div>
+        </div>
+        <div id="profile-box" class="hidden">
+          <div class="profile-head">
+            <span id="prof-name">-</span>
+            <span id="prof-code" title="Klik untuk copy kode teman">AMB-0000</span>
+          </div>
+          <div class="stats-row">
+            <span>💰 <b id="prof-money">0</b></span>
+            <span>⭐ Lv.<b id="prof-level">1</b></span>
+            <span>🎯 <b id="prof-kills">0</b></span>
           </div>
           <div class="row">
-            <button id="btnSaveProject" class="btn-primary">SIMPAN PROYEK DASAR</button>
-            <button id="btnLogout" class="btn-secondary">LOGOUT</button>
+            <button id="btn-copy-code" class="btn-sm">📋 Copy Kode</button>
+            <button id="btn-logout" class="btn-sm alt">Logout</button>
           </div>
         </div>
-      </div>
-    </div>
-  </div>
 
-  <!-- MODAL MULTIPLAYER & CUSTOM SERVER -->
-  <div id="modal-multi" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2>MULTIPLAYER & SERVER DUNIA</h2>
-        <button class="close-btn" data-close="modal-multi">✕</button>
-      </div>
-
-      <div class="server-create">
-        <div class="section-title">BUAT SERVER DUNIA SENDIRI</div>
+        <hr>
+        <h3>🤝 Teman (Kode Singkat)</h3>
         <div class="row">
-          <input id="srvName" placeholder="Nama Server (mis: Kota Senja Kazz)" maxlength="24">
-          <input id="srvPass" placeholder="Sandi (opsional)" maxlength="16">
+          <input id="inp-friend-code" placeholder="AMB-XXXX" maxlength="10" style="flex:1;">
+          <button id="btn-add-friend" class="btn-sm">Tambah</button>
+        </div>
+        <div id="friends-list" class="list-box">Belum ada teman.</div>
+      </div>
+
+      <!-- KOLOM KANAN: SERVER & DUNIA -->
+      <div class="card">
+        <h3>🌍 Buat Server & Dunia Sendiri</h3>
+        <div class="row">
+          <input id="srv-name" placeholder="Nama Server" maxlength="20" value="Ambox World">
+          <input id="srv-code" placeholder="Kode Room (4)" maxlength="4" value="AMBO" style="width:95px;">
+        </div>
+        <div class="grid-2">
+          <label>Seed Dunia <input id="srv-seed" type="number" value="1337"></label>
+          <label>Tema Langit
+            <select id="srv-theme">
+              <option value="sunset">Sunset (Logo)</option>
+              <option value="day">Siang Cerah</option>
+              <option value="night">Malam Kota</option>
+              <option value="storm">Badai Ungu</option>
+            </select>
+          </label>
+          <label>Kepadatan Kota
+            <select id="srv-density">
+              <option value="1">Normal</option>
+              <option value="1.4">Padat</option>
+              <option value="0.6">Pedesaan</option>
+            </select>
+          </label>
+          <label>Gravitasi (5-25) <input id="srv-grav" type="number" value="22" min="5" max="25"></label>
+        </div>
+        <div class="row" style="margin-top:6px;">
+          <label class="chk"><input type="checkbox" id="srv-pvp" checked> PvP ON</label>
+          <label class="chk"><input type="checkbox" id="srv-cops" checked> Polisi & NPC</label>
+          <label class="chk"><input type="checkbox" id="srv-ragdoll" checked> Ragdoll</label>
+        </div>
+
+        <div class="row" style="margin-top:10px;">
+          <button id="btn-host-server" class="btn-main">🚀 Buat & Main Server Ini</button>
         </div>
         <div class="row">
-          <button id="btnCreateServer" class="btn-accent">BUAT & MASUK SERVER</button>
-          <button id="btnUseMyProject" class="btn-small">PAKAI PROYEK DASAR SAYA</button>
+          <input id="inp-join-code" placeholder="Kode Room Teman" maxlength="4" style="flex:1;">
+          <button id="btn-join-room" class="btn-sm">Gabung Room</button>
         </div>
-        <p class="hint-text">Server akan memakai seed, suasana, dan lokasi base dari proyek dasar kamu (atau default).</p>
+        <div id="server-list" class="list-box">Memuat daftar server...</div>
       </div>
-
-      <div class="section-title">SERVER AKTIF (GABUNG TEMAN)</div>
-      <div id="serverList" class="server-list"></div>
-
-      <div class="row">
-        <button id="btnRefreshServers" class="btn-small">REFRESH SERVER</button>
-        <input id="backendUrlInput" placeholder="URL Backend Render (opsional)">
-        <button id="btnSetBackend" class="btn-small">SIMPAN URL</button>
-      </div>
-      <div id="multiStatus" class="hint-text"></div>
     </div>
+
+    <div class="bottom-actions">
+      <button id="btn-solo" class="btn-solo">🎮 Main Offline (Pakai Dunia di Atas)</button>
+      <button id="btn-global-online" class="btn-main">🌐 Main Online Global</button>
+    </div>
+    <p id="menu-status"></p>
   </div>
 
-  <!-- HUD GAME -->
+  <!-- ================= HUD IN-GAME ================= -->
   <div id="hud" class="hidden">
-    <div id="money">$0</div>
-    <div id="hp">HP 100</div>
-    <div id="ammo">🔫 30 / 120</div>
-    <div id="wanted">⭐ 0</div>
+    <div id="hud-left">
+      <div id="money">$0</div>
+      <div id="hp-bar">
+        <div id="hp-fill"></div>
+        <span id="hp-text">HP 100/100</span>
+      </div>
+      <div id="ammo">🔫 15 / 120</div>
+      <div id="wanted">⭐ 0</div>
+      <div id="weapon-name">Pistol</div>
+    </div>
+    <div id="hud-room-info"></div>
     <div id="players">Pemain: 1</div>
-    <div id="serverInfo" class="server-tag">Lokal</div>
   </div>
 
-  <button id="btn-wanted-test" class="hidden">⭐ Wanted</button>
   <div id="mission-bar" class="hidden">Misi: -</div>
   <canvas id="minimap" width="150" height="150" class="hidden"></canvas>
+  <div id="killfeed" class="hidden"></div>
+  <div id="toast-box"></div>
   <div id="hint" class="hidden"></div>
   <div id="damage-vignette"></div>
-  <div id="death-overlay" class="hidden">💀 TERTEMBAK — RESPAWN...</div>
+  <div id="death-overlay" class="hidden">💀 TERTEMBAK</div>
+  <div id="invite-modal" class="hidden"></div>
 
-  <!-- CHAT IN-GAME ONLINE -->
-  <div id="chat-panel" class="hidden">
-    <div id="chat-log"></div>
-    <div class="chat-row">
-      <input id="chat-input" placeholder="Ketik chat..." maxlength="80">
-      <button id="btn-chat-send">➤</button>
-    </div>
+  <!-- Tombol cepat desktop / mobile -->
+  <div id="quick-buttons" class="hidden">
+    <button id="btn-shop" title="Toko Upgrade">🛒 Toko</button>
+    <button id="btn-wanted-test" title="Test Wanted">⭐ Wanted</button>
+    <button id="btn-invite-friend" title="Undang Teman">📨 Undang</button>
   </div>
 
   <div id="crosshair" class="hidden">
@@ -171,9 +180,10 @@
     <div class="ch-line ch-bottom"></div>
     <div class="ch-line ch-left"></div>
     <div class="ch-line ch-right"></div>
+    <div id="hitmarker">✕</div>
   </div>
 
-  <!-- TOUCH CONTROLS MOBILE -->
+  <!-- ================= TOUCH CONTROLS ================= -->
   <div id="touch-controls" class="hidden">
     <div id="joystick-base">
       <div id="joystick-knob"></div>
@@ -182,11 +192,29 @@
       <div class="btn-row">
         <button id="btn-vehicle" class="action-btn small">🚗</button>
         <button id="btn-reload" class="action-btn small">↻</button>
+        <button id="btn-ads" class="action-btn small">🎯</button>
       </div>
       <div class="btn-row">
         <button id="btn-jump" class="action-btn small">⤒</button>
         <button id="btn-shoot" class="action-btn big">🔫</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL TOKO ================= -->
+  <div id="shop-modal" class="hidden">
+    <div class="modal-box">
+      <h2>🛒 Toko & Upgrade Ambox</h2>
+      <p>Saldo: <b id="shop-money">$0</b></p>
+      <div class="shop-grid">
+        <button class="shop-item" data-item="medkit">❤️ Full Heal — $100</button>
+        <button class="shop-item" data-item="ammo">📦 Ammo 120 — $150</button>
+        <button class="shop-item" data-item="smg">🔫 SMG (Cepat) — $600</button>
+        <button class="shop-item" data-item="shotgun">💥 Shotgun — $900</button>
+        <button class="shop-item" data-item="armor">🛡️ Armor Max +50 — $400</button>
+        <button class="shop-item" data-item="speed">👟 Speed Boots — $500</button>
+      </div>
+      <button id="btn-close-shop" class="btn-sm" style="margin-top:10px;">Tutup</button>
     </div>
   </div>
 
