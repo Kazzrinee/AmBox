@@ -4,19 +4,60 @@ import { Server } from 'socket.io';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORLDS_FILE = path.join(__dirname, 'ambox_worlds.json');
-const PROFILES_FILE = path.join(__dirname, 'ambox_profiles.json');
+const DATA_DIR = path.resolve(process.env.AMBOX_DATA_DIR || __dirname);
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const WORLDS_FILE = path.join(DATA_DIR, 'ambox_worlds.json');
+const PROFILES_FILE = path.join(DATA_DIR, 'ambox_profiles.json');
 
 const app = express();
-app.use(express.json());
-app.get('/', (req, res) => res.send('Ambox v6 server aktif — 3D Cars, Cities, Characters'));
+app.disable('x-powered-by');
+app.use(express.json({ limit: '32kb' }));
+app.get('/', (_req, res) => res.send('Ambox v6 server aktif — 3D Cars, Cities, Characters'));
+app.get('/health', (_req, res) => res.status(200).json({ ok: true, service: 'ambox', uptime: Math.round(process.uptime()) }));
 
+const configuredOrigins = (process.env.FRONTEND_ORIGINS || '').split(',').map(v => v.trim()).filter(Boolean);
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
-  cors: { origin: '*', methods: ['GET', 'POST'] }
+  maxHttpBufferSize: 1e6,
+  cors: {
+    origin: (origin, callback) => {
+      if (!origin || configuredOrigins.length === 0 || configuredOrigins.includes('*') || configuredOrigins.includes(origin)) return callback(null, true);
+      return callback(new Error('Origin tidak diizinkan'));
+    },
+    methods: ['GET', 'POST']
+  }
 });
+
+function hashPassword(password) {
+  const salt = randomBytes(16).toString('hex');
+  const hash = scryptSync(String(password), salt, 64).toString('hex');
+  return 'scrypt:' + salt + ':' + hash;
+}
+function verifyPassword(password, stored) {
+  if (typeof stored !== 'string') return false;
+  if (!stored.startsWith('scrypt:')) return stored === String(password);
+  const parts = stored.split(':');
+  const salt = parts[1];
+  const expected = parts[2];
+  if (!salt || !expected) return false;
+  const actual = scryptSync(String(password), salt, 64);
+  const expectedBuffer = Buffer.from(expected, 'hex');
+  return actual.length === expectedBuffer.length && timingSafeEqual(actual, expectedBuffer);
+}
+function publicProfile(profile) {
+  if (!profile) return null;
+  const { password, passwordHash, ...safe } = profile;
+  return safe;
+}
+function writeJsonAtomic(file, value) {
+  const temp = file + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600 });
+  fs.renameSync(temp, file);
+}
+
 
 // ================= DEFAULT SEED DATA =================
 const DEFAULT_WORLDS = {
@@ -97,10 +138,10 @@ function loadData() {
 }
 
 function saveWorlds() {
-  try { fs.writeFileSync(WORLDS_FILE, JSON.stringify(worlds, null, 2)); } catch (e) { console.warn('saveWorlds:', e.message); }
+  try { writeJsonAtomic(WORLDS_FILE, worlds); } catch (e) { console.warn('saveWorlds:', e.message); }
 }
 function saveProfiles() {
-  try { fs.writeFileSync(PROFILES_FILE, JSON.stringify(profiles, null, 2)); } catch (e) { console.warn('saveProfiles:', e.message); }
+  try { writeJsonAtomic(PROFILES_FILE, profiles); } catch (e) { console.warn('saveProfiles:', e.message); }
 }
 loadData();
 
@@ -219,23 +260,25 @@ function moveSocketToRoom(socket, roomCode) {
 // ================= SOCKET CONNECTION =================
 io.on('connection', (socket) => {
   const qName = String(socket.handshake.query.name || 'Player').slice(0, 16);
-  const qCode = String(socket.handshake.query.code || '').toUpperCase();
   const qChar = String(socket.handshake.query.character || 'ghost');
   const qCar = String(socket.handshake.query.carModel || 'e30');
 
   players.set(socket.id, {
     id: socket.id,
     name: qName,
-    code: qCode || null,
+    code: null,
     x: 0, y: 0, z: 0, yaw: 0,
     hp: 100,
     inVehicle: false,
     character: qChar,
     carModel: qCar,
-    roomCode: null
+    roomCode: null,
+    accountKey: null,
+    lastMoveAt: 0,
+    lastHitAt: 0
   });
 
-  if (qCode) codeToSocket.set(qCode, socket.id);
+  // Friend codes are registered only after account authentication.
 
   // Kirim daftar dunia/server langsung saat connect biar tidak pernah kosong
   socket.emit('roomsList', publicRoomList());
@@ -243,103 +286,60 @@ io.on('connection', (socket) => {
   socket.emit('presence', []);
 
   // ================= PROFIL AKUN =================
-  socket.on('registerProfile', ({ username, password, code }) => {
+  function attachProfile(key, profile) {
+    const p = players.get(socket.id);
+    if (p) { p.name = profile.username; p.code = profile.code || null; p.accountKey = key; }
+    if (profile.code) codeToSocket.set(profile.code, socket.id);
+  }
+  function emitProfile(key, eventName) { socket.emit(eventName || 'profileLoaded', publicProfile(profiles[key])); broadcastPresence(); }
+  socket.on('authenticateProfile', ({ username, password, code } = {}) => {
     const uname = String(username || '').trim().slice(0, 14);
-    if (uname.length < 3) return socket.emit('profileError', 'Username minimal 3 karakter');
     const pass = String(password || '');
-    if (pass.length < 3) return socket.emit('profileError', 'Password minimal 3 karakter');
-
+    if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
+    if (pass.length < 3 || pass.length > 128) return socket.emit('profileError', 'Password tidak valid');
     const key = uname.toLowerCase();
-    const existing = profiles[key];
-    if (existing && existing.password && existing.password !== pass) {
-      return socket.emit('profileError', 'Username sudah dipakai');
+    let profile = profiles[key];
+    if (profile) {
+      if (!verifyPassword(pass, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Password salah');
+      if (!String(profile.password || '').startsWith('scrypt:')) profile.password = hashPassword(pass);
+      delete profile.passwordHash;
+    } else {
+      const ucode = String(code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+      profile = profiles[key] = { username: uname, password: hashPassword(pass), code: ucode || ('AMB-' + genServerCode().slice(0, 4)), money: 500, kills: 0, level: 1, unlockedWeapons: ['pistol'], unlockedCars: ['e30', 'supra', 'hellcat'], character: qChar, carModel: qCar, speedMultiplier: 1, maxHp: 100, updatedAt: Date.now() };
     }
-
-    const ucode = String(code || existing?.code || '').toUpperCase();
-    profiles[key] = {
-      username: uname,
-      password: pass,
-      code: ucode || ('AMB-' + genServerCode().slice(0, 4)),
-      money: existing?.money ?? 500,
-      kills: existing?.kills ?? 0,
-      level: existing?.level ?? 1,
-      unlockedWeapons: existing?.unlockedWeapons ?? ['pistol'],
-      unlockedCars: existing?.unlockedCars ?? ['e30', 'supra', 'hellcat'],
-      character: existing?.character || qChar,
-      carModel: existing?.carModel || qCar,
-      speedMultiplier: existing?.speedMultiplier ?? 1,
-      maxHp: existing?.maxHp ?? 100,
-      updatedAt: Date.now()
-    };
-    saveProfiles();
-
-    const p = players.get(socket.id);
-    if (p) {
-      p.name = uname;
-      if (ucode) p.code = ucode;
-    }
-    if (ucode) codeToSocket.set(ucode, socket.id);
-    socket.emit('profileSaved', profiles[key]);
-    broadcastPresence();
+    attachProfile(key, profile); saveProfiles(); emitProfile(key, 'profileLoaded');
   });
-
-  socket.on('loginProfile', ({ username, password, code }) => {
+  socket.on('registerProfile', ({ username, password, code } = {}) => {
+    const uname = String(username || '').trim().slice(0, 14); const pass = String(password || '');
+    if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
+    if (pass.length < 3 || pass.length > 128) return socket.emit('profileError', 'Password tidak valid');
+    const key = uname.toLowerCase(); if (profiles[key]) return socket.emit('profileError', 'Username sudah dipakai');
+    const ucode = String(code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+    profiles[key] = { username: uname, password: hashPassword(pass), code: ucode || ('AMB-' + genServerCode().slice(0, 4)), money: 500, kills: 0, level: 1, unlockedWeapons: ['pistol'], unlockedCars: ['e30', 'supra', 'hellcat'], character: qChar, carModel: qCar, speedMultiplier: 1, maxHp: 100, updatedAt: Date.now() };
+    attachProfile(key, profiles[key]); saveProfiles(); emitProfile(key, 'profileSaved');
+  });
+  socket.on('loginProfile', ({ username, password } = {}) => {
+    const key = String(username || '').trim().toLowerCase(); const profile = profiles[key];
+    if (!profile || !verifyPassword(password, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Akun atau password salah');
+    if (!String(profile.password || '').startsWith('scrypt:')) profile.password = hashPassword(password);
+    delete profile.passwordHash; attachProfile(key, profile); saveProfiles(); emitProfile(key, 'profileLoaded');
+  });
+  socket.on('fetchProfile', ({ username } = {}) => {
     const key = String(username || '').trim().toLowerCase();
-    const existing = profiles[key];
-    if (!existing) return socket.emit('profileError', 'Akun tidak ditemukan');
-    if (existing.password && existing.password !== String(password || '')) {
-      return socket.emit('profileError', 'Password salah');
-    }
-    const ucode = String(code || existing.code || '').toUpperCase();
-    existing.code = ucode || existing.code;
-    saveProfiles();
-
-    const p = players.get(socket.id);
-    if (p) {
-      p.name = existing.username;
-      if (existing.code) p.code = existing.code;
-    }
-    if (existing.code) codeToSocket.set(existing.code, socket.id);
-    socket.emit('profileLoaded', existing);
-    broadcastPresence();
+    if (players.get(socket.id)?.accountKey !== key || !profiles[key]) return socket.emit('profileError', 'Silakan login untuk memuat profil');
+    emitProfile(key, 'profileLoaded');
   });
-
-  socket.on('fetchProfile', ({ username }) => {
-    const key = String(username || '').trim().toLowerCase();
-    const existing = profiles[key];
-    if (!existing) return socket.emit('profileError', 'Profil tidak ditemukan');
-    socket.emit('profileLoaded', existing);
-  });
-
-  socket.on('saveProfile', (data) => {
+  socket.on('saveProfile', (data = {}) => {
     const key = String(data.username || '').trim().toLowerCase();
-    if (!key) return;
-    const existing = profiles[key] || {};
-    profiles[key] = {
-      ...existing,
-      username: data.username,
-      code: data.code || existing.code || '',
-      money: Number(data.money) || 0,
-      kills: Number(data.kills) || 0,
-      level: Number(data.level) || 1,
-      unlockedWeapons: Array.isArray(data.unlockedWeapons)
-        ? data.unlockedWeapons.slice(0, 12)
-        : (existing.unlockedWeapons || ['pistol']),
-      unlockedCars: Array.isArray(data.unlockedCars)
-        ? data.unlockedCars.slice(0, 12)
-        : (existing.unlockedCars || ['e30', 'supra', 'hellcat']),
-      character: data.character || existing.character || 'ghost',
-      carModel: data.carModel || existing.carModel || 'e30',
-      speedMultiplier: Number(data.speedMultiplier) || existing.speedMultiplier || 1,
-      maxHp: Number(data.maxHp) || existing.maxHp || 100,
-      updatedAt: Date.now()
-    };
-    saveProfiles();
-    if (data.code) codeToSocket.set(data.code, socket.id);
-    socket.emit('profileSaved', profiles[key]);
-    broadcastPresence();
+    if (!key || players.get(socket.id)?.accountKey !== key || !profiles[key]) return socket.emit('profileError', 'Sesi akun tidak valid');
+    const p = profiles[key];
+    p.money = Math.max(0, Math.min(999999999, Number(data.money) || 0)); p.kills = Math.max(0, Math.min(999999999, Number(data.kills) || 0)); p.level = Math.max(1, Math.min(9999, Number(data.level) || 1));
+    p.unlockedWeapons = Array.isArray(data.unlockedWeapons) ? data.unlockedWeapons.slice(0, 12).map(String) : (p.unlockedWeapons || ['pistol']);
+    p.unlockedCars = Array.isArray(data.unlockedCars) ? data.unlockedCars.slice(0, 12).map(String) : (p.unlockedCars || ['e30', 'supra', 'hellcat']);
+    p.character = String(data.character || p.character || 'ghost').slice(0, 24); p.carModel = String(data.carModel || p.carModel || 'e30').slice(0, 24);
+    p.speedMultiplier = Math.max(0.5, Math.min(3, Number(data.speedMultiplier) || 1)); p.maxHp = Math.max(1, Math.min(500, Number(data.maxHp) || 100)); p.updatedAt = Date.now();
+    saveProfiles(); socket.emit('profileSaved', publicProfile(p));
   });
-
   // ================= TEMAN =================
   socket.on('lookupFriend', ({ code }) => {
     const c = String(code || '').toUpperCase();
@@ -508,13 +508,12 @@ io.on('connection', (socket) => {
   socket.on('move', (data = {}) => {
     const p = players.get(socket.id);
     if (!p) return;
-    p.x = Number(data.x) || 0;
-    p.y = Number(data.y) || 0;
-    p.z = Number(data.z) || 0;
-    p.yaw = Number(data.yaw) || 0;
+    const now = Date.now(); if (now - p.lastMoveAt < 25) return; p.lastMoveAt = now;
+    const finite = (v, min, max) => Number.isFinite(Number(v)) ? Math.max(min, Math.min(max, Number(v))) : 0;
+    p.x = finite(data.x, -100000, 100000); p.y = finite(data.y, -10000, 10000); p.z = finite(data.z, -100000, 100000); p.yaw = finite(data.yaw, -Math.PI * 100, Math.PI * 100);
     p.inVehicle = !!data.inVehicle;
-    if (data.carModel) p.carModel = data.carModel;
-    if (p.roomCode) socket.to(p.roomCode).emit('playerMove', [socket.id, data]);
+    if (['e30', 'supra', 'hellcat'].includes(data.carModel)) p.carModel = data.carModel;
+    if (p.roomCode) socket.to(p.roomCode).emit('playerMove', [socket.id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, inVehicle: p.inVehicle, carModel: p.carModel }]);
   });
 
   socket.on('shoot', (data = {}) => {
@@ -538,8 +537,9 @@ io.on('connection', (socket) => {
     const world = worlds[attacker.roomCode];
     if (world && !world.pvp) return;
 
-    const dmg = Number(damage) || 25;
-    target.hp -= dmg;
+    const now = Date.now(); if (now - attacker.lastHitAt < 250) return; attacker.lastHitAt = now;
+    const dmg = Math.max(1, Math.min(40, Number.isFinite(Number(damage)) ? Number(damage) : 25));
+    target.hp = Math.max(0, target.hp - dmg);
     io.to(targetId).emit('takeDamage', { from: socket.id, damage: dmg, hp: target.hp });
 
     if (target.hp <= 0) {
