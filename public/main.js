@@ -2916,7 +2916,7 @@ async function connectSocket() {
               <span class="badge-code"> ${escapeHTML(r.code)}</span><br>
               <small style="opacity:.75">Map:  ${escapeHTML(r.mapId || 'hillside')} •  ${Number(r.players)||0}/${Number(r.maxPlayers)||16} pemain • by  ${escapeHTML(r.creator || 'Host')}</small>
             </div>
-            <button class="btn-sm" data-room="${r.code}">Masuk</button>
+            <button class="btn-sm" data-room="${escapeHTML(r.code)}">Masuk</button>
           </div>
         `).join('');
 
