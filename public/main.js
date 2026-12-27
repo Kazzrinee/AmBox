@@ -2970,7 +2970,8 @@ async function connectSocket() {
       showToast(`📨 ${escapeHTML(fromName)} (${escapeHTML(fromCode)}) mengundang ke Room [${roomCode}]`, 4500);
       const modal = $('invite-modal');
       if (modal) {
-        modal.textContent = '';\n        modal.innerHTML = `<div class="modal-box"><h3>📨 Undangan Server</h3>
+        modal.textContent = '';
+        modal.innerHTML = `<div class="modal-box"><h3>📨 Undangan Server</h3>
           <p><b>${escapeHTML(fromName)}</b> (${escapeHTML(fromCode)}) mengajak masuk room <b>${roomCode}</b></p>
           <div class="row" style="margin-top:10px">
             <button class="btn-main" id="inv-accept">Gabung</button>
