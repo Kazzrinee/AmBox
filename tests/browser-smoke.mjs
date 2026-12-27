@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+const browser = await chromium.launch({
+  headless: true,
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist']
+});
+
+async function openGame({ touch = false } = {}) {
+  const page = await browser.newPage({ viewport: { width: touch ? 390 : 1365, height: touch ? 844 : 900 } });
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  if (touch) {
+    await page.addInitScript(() => {
+      localStorage.removeItem('ambox_settings_v1');
+      Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 5 });
+    });
+  }
+  const booted = page.waitForEvent('console', message =>
+    message.type() === 'log' && message.text().includes('Ambox v6 main.js loaded')
+  );
+  await page.goto('http://127.0.0.1:4173', { waitUntil: 'domcontentloaded' });
+  await booted;
+  return { page, pageErrors };
+}
+
+try {
+  {
+    const { page, pageErrors } = await openGame();
+    assert.equal(await page.locator('#menu').isVisible(), true, 'menu should be visible on boot');
+    await page.locator('#btn-open-settings').click();
+    assert.equal(await page.locator('#settings-modal').isVisible(), true, 'settings should open');
+    await page.locator('#setting-quality').selectOption('high');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('ambox_settings_v1')).quality), 'high');
+    await page.locator('#btn-close-settings').click();
+    await page.locator('[data-tab="character"]').click();
+    assert.equal(await page.locator('#tab-character').evaluate(el => !el.classList.contains('hidden')), true);
+
+    await page.locator('#btn-solo').click();
+    await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
+    assert.equal(await page.locator('#menu').evaluate(el => el.classList.contains('hidden')), true);
+
+    await page.locator('#btn-pause').click();
+    await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
+    await page.locator('#ambox-resume').click();
+    await page.locator('#ambox-pause-overlay').waitFor({ state: 'hidden' });
+    await page.keyboard.press('Escape');
+    await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    await page.locator('#ambox-pause-overlay').waitFor({ state: 'hidden' });
+
+    await page.locator('#btn-pause').click();
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+      page.locator('#ambox-menu').click()
+    ]);
+    await page.waitForFunction(() => !document.body.classList.contains('in-game') && !document.querySelector('#menu')?.classList.contains('hidden'));
+    assert.deepEqual(pageErrors, [], 'desktop flow should not produce uncaught page errors');
+    await page.close();
+  }
+
+  {
+    const { page, pageErrors } = await openGame({ touch: true });
+    await page.locator('#btn-solo').click();
+    await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
+    const quality = await page.evaluate(() => JSON.parse(localStorage.getItem('ambox_settings_v1')).quality);
+    assert.equal(quality, 'low', 'first-time touch profile should default to Low');
+    assert.equal(await page.locator('#touch-controls').evaluate(el => !el.classList.contains('hidden')), true);
+    assert.deepEqual(pageErrors, [], 'touch flow should not produce uncaught page errors');
+    await page.close();
+  }
+
+  console.log('AmBox browser smoke tests passed: desktop flow and touch defaults.');
+} finally {
+  await browser.close();
+}
