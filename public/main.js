@@ -73,9 +73,10 @@ function saveGameSettings() {
 }
 function applyGameSettings() {
   if (renderer) {
-    const scale = gameSettings.quality === 'low' ? 1 : gameSettings.quality === 'high' ? 2 : 1.5;
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, isTouchDevice ? Math.min(scale, 1.25) : scale));
-    renderer.shadowMap.enabled = gameSettings.quality !== 'low';
+    applyRenderResolution();
+    const shadowsEnabled = !isTouchDevice && gameSettings.quality !== 'low';
+    renderer.shadowMap.enabled = shadowsEnabled;
+    if (sunLight) sunLight.castShadow = shadowsEnabled;
     sunLight?.shadow?.mapSize?.setScalar?.(gameSettings.quality === 'high' && !isTouchDevice ? 2048 : 1024);
     sunLight?.shadow?.map?.dispose?.();
     sunLight?.shadow?.map && (sunLight.shadow.map = null);
@@ -112,7 +113,10 @@ function closeSettings() {
 }
 function updateSetting(key, value) {
   gameSettings[key] = value;
-  if (key === 'quality') hasExplicitQualitySetting = true;
+  if (key === 'quality') {
+    hasExplicitQualitySetting = true;
+    mobileResolutionScale = null;
+  }
   saveGameSettings();
   applyGameSettings();
   syncSettingsUI();
@@ -131,6 +135,50 @@ let advancedGradePass = null;
 let advancedMotionPass = null;
 let advancedPreviousCamera = null;
 let advancedGraphicsQuality = 'medium';
+let mobileResolutionScale = null;
+let mobilePerfWindowStart = 0;
+let mobilePerfFrameCount = 0;
+let mobilePerfTotalMs = 0;
+let lastMobileFrameAt = 0;
+let mobileUiAccumulator = 0;
+
+function getMobileBaseResolutionScale() {
+  if (gameSettings.quality === 'high') return 0.9;
+  if (gameSettings.quality === 'medium') return 0.78;
+  return 0.66;
+}
+
+function applyRenderResolution() {
+  if (!renderer) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (isTouchDevice) {
+    const base = getMobileBaseResolutionScale();
+    if (mobileResolutionScale === null) mobileResolutionScale = base;
+    renderer.setPixelRatio(Math.min(dpr, base, mobileResolutionScale));
+  } else {
+    const scale = gameSettings.quality === 'low' ? 1 : gameSettings.quality === 'high' ? 2 : 1.5;
+    renderer.setPixelRatio(Math.min(dpr, scale));
+  }
+}
+
+function updateMobilePerformance(frameDelta, now) {
+  if (!isTouchDevice || !renderer || !Number.isFinite(frameDelta) || frameDelta <= 0) return;
+  if (!mobilePerfWindowStart) mobilePerfWindowStart = now;
+  mobilePerfTotalMs += frameDelta * 1000;
+  mobilePerfFrameCount++;
+  if (now - mobilePerfWindowStart < 1800 || mobilePerfFrameCount < 20) return;
+
+  const averageMs = mobilePerfTotalMs / mobilePerfFrameCount;
+  const base = getMobileBaseResolutionScale();
+  const previous = mobileResolutionScale ?? base;
+  if (averageMs > 37) mobileResolutionScale = Math.max(0.55, previous - 0.08);
+  else if (averageMs < 30) mobileResolutionScale = Math.min(base, previous + 0.035);
+
+  if (Math.abs((mobileResolutionScale ?? base) - previous) >= 0.02) applyRenderResolution();
+  mobilePerfWindowStart = now;
+  mobilePerfFrameCount = 0;
+  mobilePerfTotalMs = 0;
+}
 
 const COLOR_GRADE_SHADER = {
   uniforms: { tDiffuse: { value: null }, uContrast: { value: 1.08 }, uSaturation: { value: 1.06 }, uVignette: { value: 0.16 } },
@@ -230,6 +278,10 @@ function makeAtmosphereAndClouds(sceneRef) {
 
 function initAdvancedGraphics(sceneRef, cameraRef, rendererRef) {
   advancedGraphicsQuality = gameSettings.quality;
+  advancedCloudLayers = [];
+  advancedParticleSystem = null;
+  advancedComposer = null;
+  if (isTouchDevice) return;
   advancedGraphicsGroup = new THREE.Group();
   sceneRef.add(advancedGraphicsGroup);
   advancedCloudLayers = [];
@@ -801,6 +853,11 @@ function applyTheme(themeName) {
 }
 
 function buildEnvironmentMap() {
+  if (isTouchDevice || gameSettings.quality === 'low') {
+    scene.environment = null;
+    envTex = null;
+    return;
+  }
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(
@@ -822,10 +879,12 @@ function buildEnvironmentMap() {
 // ================= 3D CARS (E30, SUPRA, HELLCAT) =================
 function createCarModel(type = 'e30', colorKey = 'white') {
   const baseColor = CAR_COLORS[colorKey] ?? 0xf2f2f2;
-  const paint = new THREE.MeshPhysicalMaterial({
-    color: baseColor, roughness: 0.24, metalness: 0.62,
-    clearcoat: 0.82, clearcoatRoughness: 0.16, envMapIntensity: 1.25
-  });
+  const paint = isTouchDevice || gameSettings.quality === 'low'
+    ? new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.58, metalness: 0.16 })
+    : new THREE.MeshPhysicalMaterial({
+        color: baseColor, roughness: 0.24, metalness: 0.62,
+        clearcoat: 0.82, clearcoatRoughness: 0.16, envMapIntensity: 1.25
+      });
   const blackTrim = shared.gunGrip;
   const group = new THREE.Group();
 
@@ -1266,7 +1325,7 @@ function buildWorld() {
   }
 
   // Awan besar gaya anime untuk map siang (Foto 4-5)
-  if (worldConfig.theme === 'day') {
+  if (worldConfig.theme === 'day' && !isTouchDevice) {
     buildClouds();
   }
 }
@@ -1341,7 +1400,7 @@ function buildHillsideMap() {
     for (let bz = -160; bz <= 120; bz += 40) {
       const cx = bx + 20, cz = bz + 20;
       if (Math.hypot(cx, cz) < 20) continue;
-      if (rng() > 0.75 * worldConfig.density) continue;
+      if (rng() > 0.75 * worldConfig.density * (isTouchDevice ? 0.58 : 1)) continue;
 
       const w = 12 + rng() * 8;
       const d = 12 + rng() * 6;
@@ -1368,7 +1427,7 @@ function buildHillsideMap() {
   }
 
   // Pohon hijau + tiang utilitas
-  for (let i = 0; i < 65; i++) {
+  for (let i = 0; i < (isTouchDevice ? 28 : 65); i++) {
     const x = (rng() - 0.5) * 300;
     const z = (rng() - 0.5) * 300;
     if (Math.hypot(x, z) < 12) continue;
@@ -1401,7 +1460,7 @@ function buildRailwayMap() {
   // Rel kereta melintang
   const railMat = new THREE.MeshStandardMaterial({ color: 0x333840, metalness: 0.7, roughness: 0.4 });
   const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.9 });
-  for (let rx = -200; rx <= 200; rx += 2) {
+  for (let rx = -200; rx <= 200; rx += (isTouchDevice ? 4 : 2)) {
     const sl = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 16), sleeperMat);
     sl.position.set(rx, 0.1, 26);
     worldGroup.add(sl);
@@ -1491,7 +1550,7 @@ function buildDowntownMap() {
       const cx = bx + 18, cz = bz + 18;
       if (Math.abs(cx) < 16 || Math.abs(cz) < 16) continue;
       if (Math.hypot(cx, cz) < 24) continue;
-      if (rng() > 0.85 * worldConfig.density) continue;
+      if (rng() > 0.85 * worldConfig.density * (isTouchDevice ? 0.58 : 1)) continue;
       const w = 12 + rng() * 8;
       const d = 12 + rng() * 8;
       const h = 25 + rng() * 55;
@@ -1921,7 +1980,7 @@ function updateVehicle(dt) {
 // ================= NPC / POLICE / BARRELS / PICKUPS =================
 function spawnNPCs() {
   const shirtColors = [0xcc5555, 0x5588cc, 0x55aa66, 0xddaa44, 0x9a66cc, 0xdd8844, 0x777788];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < (isTouchDevice ? 6 : 16); i++) {
     const rig = createRig({
       character: 'ghost',
       shirt: shirtColors[i % shirtColors.length],
@@ -1984,7 +2043,7 @@ function spawnBarrelsAndProps() {
   });
 
   const crateGeo = new THREE.BoxGeometry(1.2, 1.2, 1.2);
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < (isTouchDevice ? 10 : 22); i++) {
     const x = (Math.floor(rng() * 10) - 5) * 40 + (rng() - 0.5) * 14;
     const z = (Math.floor(rng() * 10) - 5) * 40 + (rng() - 0.5) * 14;
     if (Math.hypot(x, z) < 10) continue;
@@ -3537,11 +3596,14 @@ function initThree() {
   camera = new THREE.PerspectiveCamera(Number(gameSettings.fov), innerWidth / innerHeight, 0.04, 1800);
   camera.rotation.order = 'YXZ';
 
-  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({
+    antialias: !isTouchDevice,
+    powerPreference: 'high-performance',
+    precision: isTouchDevice ? 'mediump' : 'highp'
+  });
   renderer.setSize(innerWidth, innerHeight);
-  const qualityScale = gameSettings.quality === 'low' ? 1 : gameSettings.quality === 'high' ? 2 : 1.5;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, qualityScale));
-  renderer.shadowMap.enabled = gameSettings.quality !== 'low';
+  applyRenderResolution();
+  renderer.shadowMap.enabled = !isTouchDevice && gameSettings.quality !== 'low';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.info.autoReset = true;
   renderer.setClearColor(0x9bb8d0, 1);
@@ -3562,7 +3624,7 @@ function initThree() {
 
   sunLight = new THREE.DirectionalLight(0xfff2dd, 2.8);
   sunLight.position.set(70, 110, 50);
-  sunLight.castShadow = true;
+  sunLight.castShadow = !isTouchDevice && gameSettings.quality !== 'low';
   const shadowSize = gameSettings.quality === 'high' && !isTouchDevice ? 2048 : 1024;
   sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   sunLight.shadow.camera.left = -110;
@@ -3594,6 +3656,7 @@ function initThree() {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
+    applyRenderResolution();
     resizeAdvancedGraphics(innerWidth, innerHeight);
   });
 
@@ -3660,7 +3723,15 @@ function animate() {
     animationFrameId = 0;
     if (!gameLoopRunning) return;
     animationFrameId = requestAnimationFrame(frame);
-  const dt = Math.min(clock.getDelta(), 0.033);
+
+    const now = performance.now();
+    if (isTouchDevice && now - lastMobileFrameAt < 32) return;
+    const frameDelta = clock.getDelta();
+    if (isTouchDevice) {
+      lastMobileFrameAt = now;
+      updateMobilePerformance(frameDelta, now);
+    }
+    const dt = Math.min(frameDelta, 0.05);
 
   if (inVehicle) updateVehicle(dt);
   else { updatePlayer(dt); nearVehicle = findNearVehicle(); }
@@ -3675,8 +3746,17 @@ function animate() {
   updatePickups(dt);
   updateWeatherFX(dt);
   checkMission();
-  drawMinimap();
-  updateHUD();
+  if (!isTouchDevice) {
+    drawMinimap();
+    updateHUD();
+  } else {
+    mobileUiAccumulator += dt;
+    if (mobileUiAccumulator >= 0.12) {
+      mobileUiAccumulator = 0;
+      drawMinimap();
+      updateHUD();
+    }
+  }
 
   renderAdvancedGraphics(dt, camera, renderer, scene);
   };
