@@ -1,16 +1,81 @@
 import * as THREE from 'three';
 
-// ================= KONFIGURASI BACKEND =================
-const BACKEND_URL = ambox-production.up.railway.app
+// ================= KONFIGURASI =================
+// Ganti ke URL Railway kamu setelah deploy backend, contoh:
+// const BACKEND_URL = 'https://ambox-server.up.railway.app';
+const BACKEND_URL = 'http://localhost:3000';
 
-// ================= STATE GLOBAL =================
+// ================= DOM HELPER =================
+const $ = (id) => document.getElementById(id);
+
+// ================= ERROR OVERLAY =================
+function showError(msg) {
+  console.error('Ambox error:', msg);
+  let el = $('error-overlay');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'error-overlay';
+    el.style.cssText =
+      'position:fixed;top:0;left:0;right:0;z-index:9999;background:rgba(180,0,0,.95);' +
+      'color:#fff;padding:10px;font:11px monospace;white-space:pre-wrap;max-height:35vh;overflow:auto;';
+    document.body.appendChild(el);
+  }
+  el.textContent = '⚠ ' + msg;
+  el.style.display = 'block';
+}
+window.addEventListener('error', e => showError(e.error?.message || e.message || 'Error'));
+window.addEventListener('unhandledrejection', e => showError(e.reason?.message || String(e.reason)));
+
+// ================= UTIL =================
+function mulberry32(a) {
+  return function () {
+    let t = (a += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function rand(min, max) { return min + Math.random() * (max - min); }
+
+function showToast(text, duration = 2200) {
+  const box = $('toast-box');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.className = 'toast';
+  div.textContent = text;
+  box.appendChild(div);
+  setTimeout(() => {
+    div.style.opacity = '0';
+    setTimeout(() => div.remove(), 260);
+  }, duration);
+}
+
+function addKillfeed(text) {
+  const kf = $('killfeed');
+  if (!kf) return;
+  const row = document.createElement('div');
+  row.className = 'kf-row';
+  row.textContent = text;
+  kf.prepend(row);
+  while (kf.children.length > 5) kf.lastChild.remove();
+  setTimeout(() => {
+    row.style.opacity = '0';
+    setTimeout(() => row.remove(), 300);
+  }, 4000);
+}
+
+// ================= STATE =================
 let scene, camera, renderer, clock;
 let localRig, localPlayer;
 let remotePlayers = new Map();
 let socket = null;
-let mode = 'local'; // local | online
-let inRoomCode = null;
+let socketConnecting = false;
+let mode = 'local';
+let inRoomCode = 'GLOB';
 let currentRoomInfo = null;
+let gameStarted = false;
+let gameLoopRunning = false;
 
 let worldConfig = {
   seed: 1337,
@@ -24,11 +89,16 @@ let worldConfig = {
 };
 
 let rng = mulberry32(1337);
-
-let money = 0, hp = 100, maxHp = 100;
+let money = 500;
+let hp = 100;
+let maxHp = 100;
 let armor = 0;
 let speedMultiplier = 1;
-let kills = 0, level = 1;
+let kills = 0;
+let level = 1;
+let dead = false;
+let deadTimer = 0;
+let cameraRoll = 0;
 
 let unlockedWeapons = ['pistol'];
 let currentWeaponIdx = 0;
@@ -37,39 +107,50 @@ const WEAPONS = {
   smg:     { name: 'SMG',     magSize: 35, ammo: 35, reserve: 210, dmg: 22, rof: 0.075, spread: 0.018, recoil: 0.32, auto: true, pellets: 1 },
   shotgun: { name: 'Shotgun', magSize: 6,  ammo: 6,  reserve: 48,  dmg: 26, rof: 0.75, spread: 0.055, recoil: 1.25, auto: false, pellets: 7 }
 };
-let reloading = false, reloadTimer = 0;
+let reloading = false;
+let reloadTimer = 0;
 let adsActive = false;
+let lastShotTime = 0;
 
 let currentMission = null;
 let missionMarkers = [];
 let keys = {};
-let vehicles = [], nearVehicle = null, inVehicle = null;
-let wantedLevel = 0, wantedTimer = 0, policeUnits = [], policeOfficers = [];
+let vehicles = [];
+let nearVehicle = null;
+let inVehicle = null;
+let wantedLevel = 0;
+let wantedTimer = 0;
+let policeUnits = [];
+let policeOfficers = [];
 let npcs = [];
 let barrels = [];
 let pickups = [];
-let tracers = [], particles = [], casings = [], ragdolls = [];
-let yaw = 0, pitch = 0;
-let lookDeltaX = 0, lookDeltaY = 0;
+let tracers = [];
+let particles = [];
+let casings = [];
+let ragdolls = [];
+
+let yaw = 0;
+let pitch = 0;
+let lookDeltaX = 0;
+let lookDeltaY = 0;
 let mouseDown = false;
-let minimapCtx;
-let audioCtx;
-let viewRoot, muzzleFlashMesh, muzzleLight, viewMag;
-let isTouchDevice = false;
 let touchShoot = false;
 let joyVec = { x: 0, y: 0 };
 let playerBob = 0;
-let recoil = 0, reloadAnim = 0;
-let dead = false, deadTimer = 0;
-let cameraRoll = 0;
+let recoil = 0;
+let reloadAnim = 0;
+let isTouchDevice = false;
+
+let minimapCtx;
+let audioCtx;
+let viewRoot, muzzleFlashMesh, muzzleLight, viewMag, gunGroup;
 let envTex;
 let worldGroup;
 let sunLight, hemiLight;
 let lightningTimer = 0;
-let lastShotTime = 0;
-let localArmorMesh = null;
 
-// ================= AKUN & TEMAN (LOCALSTORAGE + SERVER) =================
+// ================= AKUN & TEMAN =================
 const STORAGE_KEYS = {
   ACCOUNTS: 'ambox_accounts_v4',
   CURRENT: 'ambox_current_user_v4',
@@ -136,15 +217,16 @@ function createAccount(username, password) {
     level: 1,
     unlockedWeapons: ['pistol'],
     speedMultiplier: 1,
-    maxHp: 100,
-    savedWorld: { ...worldConfig }
+    maxHp: 100
   };
   accounts[uname.toLowerCase()] = user;
   saveAccounts(accounts);
   currentUser = user;
   saveCurrentUser();
   applyUserToGame();
-  if (socket && socket.connected) socket.emit('registerUser', { username: user.username, code: user.code });
+  if (socket && socket.connected) {
+    socket.emit('registerUser', { username: user.username, code: user.code });
+  }
   return { ok: true, msg: 'Akun dibuat! Kode profil: ' + user.code };
 }
 
@@ -157,7 +239,9 @@ function loginAccount(username, password) {
   currentUser = user;
   saveCurrentUser();
   applyUserToGame();
-  if (socket && socket.connected) socket.emit('registerUser', { username: user.username, code: user.code });
+  if (socket && socket.connected) {
+    socket.emit('registerUser', { username: user.username, code: user.code });
+  }
   return { ok: true, msg: 'Login berhasil sebagai ' + user.username };
 }
 
@@ -185,33 +269,34 @@ function saveUserProgress() {
 
 function applyUserToGame() {
   if (!currentUser) {
-    money = 0; kills = 0; level = 1; maxHp = 100; hp = 100;
+    money = 500; kills = 0; level = 1; maxHp = 100; hp = 100;
     unlockedWeapons = ['pistol']; speedMultiplier = 1;
+    currentWeaponIdx = 0;
     return;
   }
-  money = currentUser.money || 0;
-  kills = currentUser.kills || 0;
-  level = currentUser.level || 1;
-  maxHp = currentUser.maxHp || 100;
+  money = currentUser.money ?? 500;
+  kills = currentUser.kills ?? 0;
+  level = currentUser.level ?? 1;
+  maxHp = currentUser.maxHp ?? 100;
   hp = maxHp;
   unlockedWeapons = Array.isArray(currentUser.unlockedWeapons) && currentUser.unlockedWeapons.length
     ? [...currentUser.unlockedWeapons] : ['pistol'];
-  speedMultiplier = currentUser.speedMultiplier || 1;
+  speedMultiplier = currentUser.speedMultiplier ?? 1;
   currentWeaponIdx = 0;
 }
 
 function updateAccountUI() {
-  const accBox = document.getElementById('account-box');
-  const profBox = document.getElementById('profile-box');
+  const accBox = $('account-box');
+  const profBox = $('profile-box');
   if (!accBox || !profBox) return;
   if (currentUser) {
     accBox.classList.add('hidden');
     profBox.classList.remove('hidden');
-    document.getElementById('prof-name').textContent = currentUser.username;
-    document.getElementById('prof-code').textContent = currentUser.code;
-    document.getElementById('prof-money').textContent = money;
-    document.getElementById('prof-level').textContent = level;
-    document.getElementById('prof-kills').textContent = kills;
+    $('prof-name').textContent = currentUser.username;
+    $('prof-code').textContent = currentUser.code;
+    $('prof-money').textContent = money;
+    $('prof-level').textContent = level;
+    $('prof-kills').textContent = kills;
   } else {
     accBox.classList.remove('hidden');
     profBox.classList.add('hidden');
@@ -220,7 +305,7 @@ function updateAccountUI() {
 }
 
 function renderFriendsUI() {
-  const box = document.getElementById('friends-list');
+  const box = $('friends-list');
   if (!box) return;
   if (!friendsList.length) {
     box.innerHTML = '<div style="opacity:.6">Belum ada teman. Masukkan kode AMB-XXXX.</div>';
@@ -229,14 +314,21 @@ function renderFriendsUI() {
   box.innerHTML = friendsList.map(f => {
     const online = f.online ? '🟢 Online' : '⚪ Offline';
     const room = f.roomCode ? `Room: ${f.roomCode}` : '';
-    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.08)">
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.08);gap:6px">
       <div><b>${f.username}</b> <small style="opacity:.7">${f.code}</small><br><small>${online} ${room}</small></div>
       <div style="display:flex;gap:4px">
-        ${f.roomCode ? `<button class="btn-sm" onclick="window.__joinFriendRoom('${f.roomCode}')">Gabung</button>` : ''}
-        ${f.online ? `<button class="btn-sm alt" onclick="window.__inviteFriend('${f.code}')">Undang</button>` : ''}
+        ${f.roomCode ? `<button class="btn-sm" data-join="${f.roomCode}">Gabung</button>` : ''}
+        ${f.online ? `<button class="btn-sm alt" data-invite="${f.code}">Undang</button>` : ''}
       </div>
     </div>`;
   }).join('');
+
+  box.querySelectorAll('[data-join]').forEach(btn => {
+    btn.addEventListener('click', () => window.__joinFriendRoom(btn.dataset.join));
+  });
+  box.querySelectorAll('[data-invite]').forEach(btn => {
+    btn.addEventListener('click', () => window.__inviteFriend(btn.dataset.invite));
+  });
 }
 
 function addFriendByCode(codeInput) {
@@ -253,71 +345,18 @@ function addFriendByCode(codeInput) {
     showToast('Sudah ada di daftar teman');
     return;
   }
-  const friend = { username: 'Mencari...', code, online: false, roomCode: null };
-  friendsList.push(friend);
+  friendsList.push({ username: 'Mencari...', code, online: false, roomCode: null });
   saveFriendsStorage();
   renderFriendsUI();
   if (socket && socket.connected) {
     socket.emit('lookupFriend', { code });
+    socket.emit('watchFriend', { code });
   } else {
-    showToast('Teman ditambahkan (offline lookup)');
+    showToast('Teman ditambahkan (offline)');
   }
 }
 
-// ================= ERROR OVERLAY =================
-function showError(msg) {
-  console.error('Ambox error:', msg);
-  let el = document.getElementById('error-overlay');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'error-overlay';
-    el.style.cssText =
-      'position:fixed;top:0;left:0;right:0;z-index:999;background:rgba(180,0,0,.95);' +
-      'color:#fff;padding:10px;font:11px monospace;white-space:pre-wrap;max-height:35vh;overflow:auto;';
-    document.body.appendChild(el);
-  }
-  el.textContent = '⚠ ' + msg;
-  el.style.display = 'block';
-}
-window.addEventListener('error', e => showError(e.error?.message || e.message || 'Error'));
-window.addEventListener('unhandledrejection', e => showError(e.reason?.message || String(e.reason)));
-
-// ================= UTIL =================
-function mulberry32(a) {
-  return function() {
-    let t = a += 0x6D2B79F5;
-    t = Math.imul(t ^ t >>> 15, t | 1);
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-
-function showToast(text, duration = 2200) {
-  const box = document.getElementById('toast-box');
-  if (!box) return;
-  const div = document.createElement('div');
-  div.className = 'toast';
-  div.textContent = text;
-  box.appendChild(div);
-  setTimeout(() => {
-    div.style.opacity = '0';
-    setTimeout(() => div.remove(), 260);
-  }, duration);
-}
-
-function addKillfeed(text) {
-  const kf = document.getElementById('killfeed');
-  if (!kf) return;
-  const row = document.createElement('div');
-  row.className = 'kf-row';
-  row.textContent = text;
-  kf.prepend(row);
-  while (kf.children.length > 5) kf.lastChild.remove();
-  setTimeout(() => { row.style.opacity = '0'; setTimeout(() => row.remove(), 300); }, 4000);
-}
-
-// ================= AUDIO SYNTH =================
+// ================= AUDIO =================
 function playSynth(type) {
   if (!audioCtx) return;
   try {
@@ -367,7 +406,22 @@ function playSynth(type) {
   } catch {}
 }
 
-// ================= THEME & WORLD BUILD =================
+// ================= THEME & MATERIALS =================
+const shared = {
+  skin: new THREE.MeshStandardMaterial({ color: 0xffcc99, roughness: 0.75, metalness: 0.05 }),
+  pants: new THREE.MeshStandardMaterial({ color: 0x232733, roughness: 0.85 }),
+  shoe: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.9 }),
+  metalDark: new THREE.MeshStandardMaterial({ color: 0x2f343c, roughness: 0.4, metalness: 0.65 }),
+  metalLight: new THREE.MeshStandardMaterial({ color: 0x9aa4b0, roughness: 0.35, metalness: 0.7 }),
+  gunBody: new THREE.MeshStandardMaterial({ color: 0x343a42, roughness: 0.38, metalness: 0.55 }),
+  gunGrip: new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.7, metalness: 0.2 }),
+  sleeve: new THREE.MeshStandardMaterial({ color: 0x25365a, roughness: 0.8 }),
+  glove: new THREE.MeshStandardMaterial({ color: 0x1b1b1f, roughness: 0.8 }),
+  barrelRed: new THREE.MeshStandardMaterial({ color: 0xb82e2e, roughness: 0.45, metalness: 0.35 }),
+  barrelBand: new THREE.MeshStandardMaterial({ color: 0xe8c547, roughness: 0.5, metalness: 0.3 }),
+  crate: new THREE.MeshStandardMaterial({ color: 0x8b6134, roughness: 0.85 })
+};
+
 function applyTheme(themeName) {
   if (!scene) return;
   if (themeName === 'sunset') {
@@ -434,22 +488,6 @@ function makeBuildingTexture(baseColor, litRatio = 0.35) {
   return tex;
 }
 
-// ================= SHARED MATERIALS =================
-const shared = {
-  skin: new THREE.MeshStandardMaterial({ color: 0xffcc99, roughness: 0.75, metalness: 0.05 }),
-  pants: new THREE.MeshStandardMaterial({ color: 0x232733, roughness: 0.85 }),
-  shoe: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.9 }),
-  metalDark: new THREE.MeshStandardMaterial({ color: 0x2f343c, roughness: 0.4, metalness: 0.65 }),
-  metalLight: new THREE.MeshStandardMaterial({ color: 0x9aa4b0, roughness: 0.35, metalness: 0.7 }),
-  gunBody: new THREE.MeshStandardMaterial({ color: 0x343a42, roughness: 0.38, metalness: 0.55 }),
-  gunGrip: new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.7, metalness: 0.2 }),
-  sleeve: new THREE.MeshStandardMaterial({ color: 0x25365a, roughness: 0.8 }),
-  glove: new THREE.MeshStandardMaterial({ color: 0x1b1b1f, roughness: 0.8 }),
-  barrelRed: new THREE.MeshStandardMaterial({ color: 0xb82e2e, roughness: 0.45, metalness: 0.35 }),
-  barrelBand: new THREE.MeshStandardMaterial({ color: 0xe8c547, roughness: 0.5, metalness: 0.3 }),
-  crate: new THREE.MeshStandardMaterial({ color: 0x8b6134, roughness: 0.85 })
-};
-
 // ================= INIT THREE =================
 function initThree() {
   rng = mulberry32(Number(worldConfig.seed) || 1337);
@@ -469,7 +507,7 @@ function initThree() {
   document.body.appendChild(renderer.domElement);
 
   clock = new THREE.Clock();
-  minimapCtx = document.getElementById('minimap').getContext('2d');
+  minimapCtx = $('minimap')?.getContext('2d');
 
   buildEnvironmentMap();
 
@@ -511,6 +549,7 @@ function initThree() {
   });
 
   window.addEventListener('keydown', e => {
+    if (!gameStarted) return;
     const k = e.key.toLowerCase();
     keys[k] = true;
     if (k === 'f') {
@@ -535,7 +574,7 @@ function initThree() {
       if (e.pointerType !== 'mouse') return;
       if (document.pointerLockElement === renderer.domElement) {
         if (e.button === 0) mouseDown = true;
-        if (e.button === 2) adsActive = true;
+        if (e.button === 2) { adsActive = true; updateHUD(); }
       } else {
         renderer.domElement.requestPointerLock?.();
       }
@@ -543,7 +582,7 @@ function initThree() {
     document.addEventListener('pointerup', e => {
       if (e.pointerType === 'mouse') {
         if (e.button === 0) mouseDown = false;
-        if (e.button === 2) adsActive = false;
+        if (e.button === 2) { adsActive = false; updateHUD(); }
       }
     });
     document.addEventListener('contextmenu', e => e.preventDefault());
@@ -563,14 +602,12 @@ function initThree() {
   try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
 }
 
-// ================= WORLD GENERATION (SEEDED) =================
+// ================= WORLD =================
 function buildWorld() {
   while (worldGroup.children.length) {
-    const ch = worldGroup.children.pop();
-    worldGroup.remove(ch);
+    worldGroup.remove(worldGroup.children[0]);
   }
 
-  // Ground
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(1000, 1000, 1, 1),
     new THREE.MeshStandardMaterial({ color: 0x4b8b43, roughness: 0.95, metalness: 0.02 })
@@ -579,7 +616,6 @@ function buildWorld() {
   ground.receiveShadow = true;
   worldGroup.add(ground);
 
-  // Lake (seeded position offset)
   const lakeX = -60 - Math.floor(rng() * 30);
   const lakeZ = -60 - Math.floor(rng() * 30);
   const lake = new THREE.Mesh(
@@ -631,7 +667,6 @@ function buildWorld() {
     }
   }
 
-  // Buildings with textures seeded
   const buildingTextures = [
     makeBuildingTexture('#6f7b8a', 0.3),
     makeBuildingTexture('#8c6f5a', 0.25),
@@ -676,7 +711,6 @@ function buildWorld() {
     }
   }
 
-  // Trees
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5b3a1e, roughness: 0.9 });
   const leafMat1 = new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.85 });
   const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x3c8f3f, roughness: 0.85 });
@@ -704,7 +738,6 @@ function buildWorld() {
     worldGroup.add(g);
   }
 
-  // Lamps
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x2c3035, roughness: 0.5, metalness: 0.6 });
   const bulbMat = new THREE.MeshStandardMaterial({
     color: 0xfff2cc, emissive: 0xffdd88, emissiveIntensity: 1.2, roughness: 0.3
@@ -807,7 +840,7 @@ function createRig(opts = {}) {
 
   return {
     root, pelvis, torso, head, armL, armR, legL, legR,
-    phase: rng() * Math.PI * 2,
+    phase: Math.random() * Math.PI * 2,
     flinch: 0
   };
 }
@@ -948,76 +981,76 @@ function buildViewmodel() {
   viewRoot.rotation.y = 0.08;
   camera.add(viewRoot);
 
-  const gun = new THREE.Group();
-  viewRoot.add(gun);
+  gunGroup = new THREE.Group();
+  viewRoot.add(gunGroup);
 
   const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.068, 0.25), shared.gunBody);
   receiver.position.set(0, 0, -0.06);
-  gun.add(receiver);
+  gunGroup.add(receiver);
 
   const rail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.016, 0.22), shared.metalDark);
   rail.position.set(0, 0.043, -0.06);
-  gun.add(rail);
+  gunGroup.add(rail);
 
   const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.048, 0.15), shared.gunGrip);
   handguard.position.set(0, 0.006, -0.245);
-  gun.add(handguard);
+  gunGroup.add(handguard);
 
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.2, 8), shared.metalLight);
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(0, 0.012, -0.385);
-  gun.add(barrel);
+  gunGroup.add(barrel);
 
   const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.055, 8), shared.metalDark);
   brake.rotation.x = Math.PI / 2;
   brake.position.set(0, 0.012, -0.47);
-  gun.add(brake);
+  gunGroup.add(brake);
 
   const stock = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.062, 0.14), shared.gunGrip);
   stock.position.set(0, -0.008, 0.13);
-  gun.add(stock);
+  gunGroup.add(stock);
 
   const grip = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.085, 0.042), shared.gunGrip);
   grip.position.set(0, -0.068, 0.045);
   grip.rotation.x = 0.26;
-  gun.add(grip);
+  gunGroup.add(grip);
 
   viewMag = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.13, 0.052), shared.metalDark);
   viewMag.position.set(0, -0.092, -0.075);
   viewMag.rotation.x = -0.12;
-  gun.add(viewMag);
+  gunGroup.add(viewMag);
 
   const sightBase = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.018, 0.05), shared.metalDark);
   sightBase.position.set(0, 0.058, -0.04);
-  gun.add(sightBase);
+  gunGroup.add(sightBase);
 
   const sightDot = new THREE.Mesh(
     new THREE.SphereGeometry(0.004, 6, 6),
     new THREE.MeshBasicMaterial({ color: 0xff3344 })
   );
   sightDot.position.set(0, 0.066, -0.02);
-  gun.add(sightDot);
+  gunGroup.add(sightDot);
 
   const rightHand = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.06, 0.065), shared.glove);
   rightHand.position.set(0.005, -0.075, 0.05);
   rightHand.rotation.x = 0.25;
-  gun.add(rightHand);
+  gunGroup.add(rightHand);
 
   const rightArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.26, 4, 8), shared.sleeve);
   rightArm.position.set(0.045, -0.16, 0.19);
   rightArm.rotation.x = 0.85;
   rightArm.rotation.z = -0.35;
-  gun.add(rightArm);
+  gunGroup.add(rightArm);
 
   const leftHand = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.052, 0.075), shared.glove);
   leftHand.position.set(-0.005, -0.028, -0.235);
-  gun.add(leftHand);
+  gunGroup.add(leftHand);
 
   const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.28, 4, 8), shared.sleeve);
   leftArm.position.set(-0.085, -0.115, -0.08);
   leftArm.rotation.x = 1.05;
   leftArm.rotation.z = 0.55;
-  gun.add(leftArm);
+  gunGroup.add(leftArm);
 
   muzzleFlashMesh = new THREE.Group();
   const flashMat = new THREE.MeshBasicMaterial({
@@ -1031,13 +1064,11 @@ function buildViewmodel() {
   muzzleFlashMesh.add(f2);
   muzzleFlashMesh.position.set(0, 0.012, -0.51);
   muzzleFlashMesh.userData.mat = flashMat;
-  gun.add(muzzleFlashMesh);
+  gunGroup.add(muzzleFlashMesh);
 
   muzzleLight = new THREE.PointLight(0xffbb55, 0, 8, 2);
   muzzleLight.position.set(0, 0.012, -0.52);
-  gun.add(muzzleLight);
-
-  updateViewmodel(0);
+  gunGroup.add(muzzleLight);
 }
 
 function getCurrentWeaponKey() {
@@ -1050,9 +1081,8 @@ function switchWeapon(idx) {
   if (idx < 0 || idx >= unlockedWeapons.length) return;
   if (reloading) return;
   currentWeaponIdx = idx;
-  const w = getCurrentWeapon();
   updateHUD();
-  showToast('Senjata: ' + w.name);
+  showToast('Senjata: ' + getCurrentWeapon().name);
 }
 
 function updateViewmodel(dt) {
@@ -1092,9 +1122,10 @@ function updateViewmodel(dt) {
   const targetY = baseY - bobY + clamp(lookDeltaY * 0.00012, -0.03, 0.03) - reloadAnim * 0.11;
   const targetZ = baseZ + recoil * 0.028;
 
-  viewRoot.position.x += (targetX - viewRoot.position.x) * Math.min(1, dt * 14 || 1);
-  viewRoot.position.y += (targetY - viewRoot.position.y) * Math.min(1, dt * 14 || 1);
-  viewRoot.position.z += (targetZ - viewRoot.position.z) * Math.min(1, dt * 20 || 1);
+  const smooth = dt > 0 ? Math.min(1, dt * 14) : 1;
+  viewRoot.position.x += (targetX - viewRoot.position.x) * smooth;
+  viewRoot.position.y += (targetY - viewRoot.position.y) * smooth;
+  viewRoot.position.z += (targetZ - viewRoot.position.z) * smooth;
 
   viewRoot.rotation.x = recoil * 0.09 + reloadAnim * 0.45;
   viewRoot.rotation.z = reloadAnim * 0.32;
@@ -1111,7 +1142,7 @@ function updateViewmodel(dt) {
     muzzleLight.intensity = Math.max(0, muzzleLight.intensity - dt * 40);
   }
 
-  const ch = document.getElementById('crosshair');
+  const ch = $('crosshair');
   if (ch) ch.classList.toggle('fire', recoil > 0.35);
 }
 
@@ -1119,7 +1150,6 @@ function updateViewmodel(dt) {
 function createVehicle(x, z, color, yawRot = 0) {
   const group = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.28, metalness: 0.55 });
-  const darkMat = shared.gunGrip;
 
   const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.72, 4.4), bodyMat);
   body.position.y = 0.72;
@@ -1139,7 +1169,7 @@ function createVehicle(x, z, color, yawRot = 0) {
   roof.position.set(0, 1.68, -0.15);
   group.add(roof);
 
-  const bumperF = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.2, 0.22), darkMat);
+  const bumperF = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.2, 0.22), shared.gunGrip);
   bumperF.position.set(0, 0.48, 2.28);
   group.add(bumperF);
   const bumperR = bumperF.clone();
@@ -1200,6 +1230,7 @@ function spawnVehicles() {
 }
 
 function findNearVehicle() {
+  if (!localRig) return null;
   let closest = null, minDist = 4.2;
   const pos = localRig.root.position;
   for (const v of vehicles) {
@@ -1479,6 +1510,7 @@ function spawnPickups() {
 }
 
 function updatePickups(dt) {
+  if (!localRig) return;
   const pPos = localRig.root.position;
   pickups.forEach(p => {
     if (!p.active) {
@@ -1489,13 +1521,13 @@ function updatePickups(dt) {
     p.group.rotation.y += dt * 1.5;
     p.group.position.y = Math.sin(performance.now() * 0.003 + p.x) * 0.08;
     if (!dead && !inVehicle && pPos.distanceTo(p.group.position) < 1.6) {
+      const w = getCurrentWeapon();
       if (p.kind === 'health' && hp >= maxHp) return;
-      if (p.kind === 'ammo' && getCurrentWeapon().reserve >= 300) return;
+      if (p.kind === 'ammo' && w.reserve >= 300) return;
       if (p.kind === 'health') {
         hp = Math.min(maxHp, hp + 50);
         showToast('❤️ +50 HP');
       } else {
-        const w = getCurrentWeapon();
         w.reserve = Math.min(300, w.reserve + 60);
         showToast('📦 +60 Ammo');
       }
@@ -1507,7 +1539,7 @@ function updatePickups(dt) {
   });
 }
 
-// ================= SHOOTING & WEAPON LOGIC =================
+// ================= SHOOTING =================
 function startReload() {
   const w = getCurrentWeapon();
   if (reloading || w.ammo >= w.magSize || w.reserve <= 0 || dead || inVehicle) return;
@@ -1515,6 +1547,35 @@ function startReload() {
   reloadTimer = 1.15;
   playSynth('reload');
   updateHUD();
+}
+
+function showHitmarker() {
+  const hm = $('hitmarker');
+  if (!hm) return;
+  hm.style.opacity = '1';
+  hm.style.transform = 'translate(-50%, -50%) scale(1.35)';
+  clearTimeout(hm._timer);
+  hm._timer = setTimeout(() => {
+    hm.style.opacity = '0';
+    hm.style.transform = 'translate(-50%, -50%) scale(1)';
+  }, 110);
+}
+
+function spawnHitFX(pos) {
+  for (let i = 0; i < 6; i++) {
+    const m = new THREE.Mesh(
+      new THREE.SphereGeometry(0.045, 4, 4),
+      new THREE.MeshBasicMaterial({ color: 0xffcc66 })
+    );
+    m.position.copy(pos);
+    scene.add(m);
+    particles.push({
+      mesh: m,
+      vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4),
+      life: 0.25 + Math.random() * 0.2,
+      spin: 2
+    });
+  }
 }
 
 function shoot() {
@@ -1540,7 +1601,6 @@ function shoot() {
     muzzleLight.intensity = 4.5;
   }
 
-  // Shell casing
   const casing = new THREE.Mesh(
     new THREE.CylinderGeometry(0.012, 0.012, 0.045, 6),
     new THREE.MeshStandardMaterial({ color: 0xd9b038, metalness: 0.8, roughness: 0.3 })
@@ -1566,7 +1626,6 @@ function shoot() {
     aimDir.z += (Math.random() - 0.5) * spread * (p === 0 ? 1 : 2.2);
     aimDir.normalize();
 
-    // Tracer
     const tracer = new THREE.Mesh(
       new THREE.CylinderGeometry(0.012, 0.012, 0.8, 5),
       new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.85 })
@@ -1640,35 +1699,6 @@ function shoot() {
   updateHUD();
 }
 
-function showHitmarker() {
-  const hm = document.getElementById('hitmarker');
-  if (!hm) return;
-  hm.style.opacity = '1';
-  hm.style.transform = 'translate(-50%, -50%) scale(1.35)';
-  clearTimeout(hm._timer);
-  hm._timer = setTimeout(() => {
-    hm.style.opacity = '0';
-    hm.style.transform = 'translate(-50%, -50%) scale(1)';
-  }, 110);
-}
-
-function spawnHitFX(pos) {
-  for (let i = 0; i < 6; i++) {
-    const m = new THREE.Mesh(
-      new THREE.SphereGeometry(0.045, 4, 4),
-      new THREE.MeshBasicMaterial({ color: 0xffcc66 })
-    );
-    m.position.copy(pos);
-    scene.add(m);
-    particles.push({
-      mesh: m,
-      vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4),
-      life: 0.25 + Math.random() * 0.2,
-      spin: 2
-    });
-  }
-}
-
 function updateTracersAndParticles(dt) {
   for (let i = tracers.length - 1; i >= 0; i--) {
     tracers[i].life -= dt;
@@ -1733,7 +1763,7 @@ function damageLocalPlayer(dmg, dir) {
     dmg -= absorbed;
   }
   hp -= dmg;
-  const vig = document.getElementById('damage-vignette');
+  const vig = $('damage-vignette');
   if (vig) {
     vig.classList.add('hit');
     setTimeout(() => vig.classList.remove('hit'), 180);
@@ -1751,8 +1781,7 @@ function localDeath(dir) {
   deadTimer = 2.4;
   if (inVehicle) exitVehicle();
   if (viewRoot) viewRoot.visible = false;
-  const ov = document.getElementById('death-overlay');
-  if (ov) ov.classList.remove('hidden');
+  $('death-overlay')?.classList.remove('hidden');
   cameraRoll = 1.25;
   camera.position.y = 0.45;
   playSynth('explosion');
@@ -1772,15 +1801,14 @@ function respawnLocal() {
   policeOfficers = [];
   localRig.root.position.set(0, 0, 0);
   cameraRoll = 0;
-  const ov = document.getElementById('death-overlay');
-  if (ov) ov.classList.add('hidden');
+  $('death-overlay')?.classList.add('hidden');
   if (viewRoot) viewRoot.visible = true;
   showToast('Respawn! -$100');
   updateHUD();
   saveUserProgress();
 }
 
-// ================= WANTED & POLISI =================
+// ================= WANTED =================
 function addWanted(stars) {
   if (!worldConfig.cops) return;
   wantedLevel = Math.min(5, wantedLevel + stars);
@@ -1990,26 +2018,26 @@ function checkMission() {
 // ================= HUD & MINIMAP =================
 function updateHUD() {
   const w = getCurrentWeapon();
-  const moneyEl = document.getElementById('money');
+  const moneyEl = $('money');
   if (moneyEl) moneyEl.textContent = '$' + money;
-  const hpText = document.getElementById('hp-text');
-  const hpFill = document.getElementById('hp-fill');
+  const hpText = $('hp-text');
+  const hpFill = $('hp-fill');
   if (hpText) hpText.textContent = `HP ${Math.max(0, Math.round(hp))}/${maxHp}`;
   if (hpFill) hpFill.style.width = `${Math.max(0, (hp / maxHp) * 100)}%`;
 
-  const ammoEl = document.getElementById('ammo');
+  const ammoEl = $('ammo');
   if (ammoEl) ammoEl.textContent = reloading ? '↻ Reload...' : `🔫 ${w.ammo} / ${w.reserve}`;
 
-  const wantedEl = document.getElementById('wanted');
+  const wantedEl = $('wanted');
   if (wantedEl) wantedEl.textContent = '⭐ ' + wantedLevel;
 
-  const wName = document.getElementById('weapon-name');
+  const wName = $('weapon-name');
   if (wName) wName.textContent = w.name + (adsActive ? ' [ADS]' : '');
 
-  const playersEl = document.getElementById('players');
+  const playersEl = $('players');
   if (playersEl) playersEl.textContent = 'Pemain: ' + (1 + remotePlayers.size);
 
-  const roomEl = document.getElementById('hud-room-info');
+  const roomEl = $('hud-room-info');
   if (roomEl) {
     if (currentRoomInfo) {
       roomEl.textContent = `🏠 ${currentRoomInfo.name} [${currentRoomInfo.code}] • ${worldConfig.theme.toUpperCase()}`;
@@ -2018,7 +2046,7 @@ function updateHUD() {
     }
   }
 
-  const missionBar = document.getElementById('mission-bar');
+  const missionBar = $('mission-bar');
   if (missionBar) {
     if (currentMission) {
       let extra = '';
@@ -2030,7 +2058,7 @@ function updateHUD() {
     }
   }
 
-  const hint = document.getElementById('hint');
+  const hint = $('hint');
   if (hint) {
     if (isTouchDevice) {
       hint.textContent = inVehicle
@@ -2047,7 +2075,7 @@ function updateHUD() {
 }
 
 function drawMinimap() {
-  if (!minimapCtx) return;
+  if (!minimapCtx || !localRig) return;
   const ctx = minimapCtx;
   const w = 150, h = 150;
   ctx.clearRect(0, 0, w, h);
@@ -2164,170 +2192,198 @@ function drawMinimap() {
   ctx.strokeStyle = '#000'; ctx.lineWidth = 1.4; ctx.stroke();
 }
 
-// ================= MULTIPLAYER & CUSTOM ROOM =================
+// ================= MULTIPLAYER =================
 async function connectSocket() {
-  const statusEl = document.getElementById('menu-status');
+  const statusEl = $('menu-status');
+  if (socket && socket.connected) return socket;
+  if (socketConnecting) return null;
+  socketConnecting = true;
+
   try {
-    if (!socket) {
-      if (statusEl) statusEl.textContent = 'Memuat socket.io...';
-      const mod = await import('https://cdn.socket.io/4.7.5/socket.io.esm.min.js');
-      const io = mod.io;
-      if (!io) throw new Error('io tidak ditemukan');
-      socket = io(BACKEND_URL, {
-        transports: ['polling', 'websocket'],
-        query: {
-          name: currentUser ? currentUser.username : (localStorage.getItem('ambox_guest_name') || 'Player'),
-          code: currentUser ? currentUser.code : ''
-        }
-      });
+    if (statusEl) statusEl.textContent = 'Memuat socket.io...';
+    const mod = await import('https://cdn.socket.io/4.7.5/socket.io.esm.min.js');
+    const io = mod.io;
+    if (!io) throw new Error('io tidak ditemukan');
 
-      socket.on('connect', () => {
-        if (statusEl) {
-          statusEl.textContent = '✅ Terhubung ke server online';
-          setTimeout(() => statusEl.textContent = '', 1600);
-        }
-        if (currentUser) socket.emit('registerUser', { username: currentUser.username, code: currentUser.code });
-        friendsList.forEach(f => socket.emit('watchFriend', { code: f.code }));
-      });
+    if (statusEl) statusEl.textContent = 'Menghubungkan...';
+    const guestName = localStorage.getItem('ambox_guest_name') || 'Player';
+    socket = io(BACKEND_URL, {
+      transports: ['websocket', 'polling'],
+      query: {
+        name: currentUser ? currentUser.username : guestName,
+        code: currentUser ? currentUser.code : ''
+      }
+    });
 
-      socket.on('connect_error', err => {
-        if (statusEl) statusEl.textContent = '❌ ' + err.message + ' — pakai Mode Lokal';
+    socket.on('connect', () => {
+      socketConnecting = false;
+      if (statusEl) {
+        statusEl.textContent = '✅ Terhubung ke server online';
+        setTimeout(() => statusEl.textContent = '', 1600);
+      }
+      if (currentUser) socket.emit('registerUser', { username: currentUser.username, code: currentUser.code });
+      friendsList.forEach(f => {
+        socket.emit('lookupFriend', { code: f.code });
+        socket.emit('watchFriend', { code: f.code });
       });
+    });
 
-      socket.on('roomsList', rooms => {
-        const el = document.getElementById('server-list');
-        if (!el) return;
-        if (!rooms || !rooms.length) {
-          el.innerHTML = '<div style="opacity:.6">Belum ada server aktif. Buat server pertama!</div>';
-          return;
-        }
-        el.innerHTML = rooms.map(r => `
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.08)">
-            <div><b>${r.name}</b> <small style="opacity:.7">[${r.code}] • ${r.players}/${r.maxPlayers || 12} • ${r.theme}</small></div>
-            <button class="btn-sm" onclick="window.__joinFriendRoom('${r.code}')">Join</button>
-          </div>
-        `).join('');
-      });
+    socket.on('connect_error', err => {
+      socketConnecting = false;
+      if (statusEl) statusEl.textContent = '❌ ' + err.message + ' — pakai Mode Lokal';
+      showToast('Gagal online, cek backend Railway');
+    });
 
-      socket.on('friendLookupResult', ({ code, username, online, roomCode }) => {
-        const f = friendsList.find(x => x.code === code);
-        if (f) {
-          f.username = username || f.username;
-          f.online = !!online;
-          f.roomCode = roomCode || null;
-          saveFriendsStorage();
-          renderFriendsUI();
-        }
-      });
-
-      socket.on('friendStatus', ({ code, username, online, roomCode }) => {
-        const f = friendsList.find(x => x.code === code);
-        if (f) {
-          f.username = username || f.username;
-          f.online = !!online;
-          f.roomCode = roomCode || null;
-          saveFriendsStorage();
-          renderFriendsUI();
-        }
-      });
-
-      socket.on('friendInvite', ({ fromName, fromCode, roomCode }) => {
-        showToast(`📨 ${fromName} (${fromCode}) mengundang ke Room [${roomCode}]`, 4500);
-        const modal = document.getElementById('invite-modal');
-        if (modal) {
-          modal.innerHTML = `<div class="modal-box"><h3>📨 Undangan Server</h3>
-            <p><b>${fromName}</b> (${fromCode}) mengajak masuk room <b>${roomCode}</b></p>
-            <div class="row" style="margin-top:10px">
-              <button class="btn-main" onclick="window.__joinFriendRoom('${roomCode}');document.getElementById('invite-modal').classList.add('hidden')">Gabung</button>
-              <button class="btn-sm alt" onclick="document.getElementById('invite-modal').classList.add('hidden')">Tolak</button>
-            </div></div>`;
-          modal.classList.remove('hidden');
-        }
-      });
-
-      socket.on('roomJoined', room => {
-        currentRoomInfo = room;
-        inRoomCode = room.code;
-        worldConfig = {
-          seed: room.seed ?? 1337,
-          theme: room.theme ?? 'sunset',
-          density: room.density ?? 1,
-          gravity: room.grav ?? 22,
-          pvp: room.pvp !== false,
-          cops: room.cops !== false,
-          ragdoll: room.ragdoll !== false,
-          name: room.name || 'Ambox Room'
-        };
-        applyTheme(worldConfig.theme);
-        showToast(`🏠 Masuk room ${room.name} [${room.code}]`);
-        updateHUD();
-      });
-
-      socket.on('init', ({ id, players }) => {
-        players.forEach(([pid, data]) => {
-          if (pid !== socket.id) createRemotePlayer(pid, data);
-        });
-        updateHUD();
-      });
-
-      socket.on('playerJoin', ([id, data]) => {
-        if (id !== socket.id) createRemotePlayer(id, data);
-        updateHUD();
-      });
-
-      socket.on('playerMove', ([id, data]) => {
-        const rp = remotePlayers.get(id);
-        if (!rp) return;
-        rp.target.set(data.x, data.y, data.z);
-        rp.targetYaw = data.yaw || 0;
-      });
-
-      socket.on('playerLeave', id => {
-        const rp = remotePlayers.get(id);
-        if (rp) { scene.remove(rp.rig.root); remotePlayers.delete(id); }
-        updateHUD();
-      });
-
-      socket.on('playerShoot', ([id, data]) => {
-        const tracer = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.014, 0.014, 0.8, 5),
-          new THREE.MeshBasicMaterial({ color: 0xff8844, transparent: true, opacity: 0.85 })
-        );
-        const dir = new THREE.Vector3(data.dx, data.dy, data.dz).normalize();
-        tracer.position.set(data.x, data.y, data.z).addScaledVector(dir, 0.8);
-        tracer.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-        scene.add(tracer);
-        tracers.push({ mesh: tracer, life: 0.07 });
-      });
-
-      socket.on('takeDamage', ({ hp: newHp }) => {
-        hp = newHp;
-        const vig = document.getElementById('damage-vignette');
-        if (vig) { vig.classList.add('hit'); setTimeout(() => vig.classList.remove('hit'), 180); }
-        if (hp <= 0) { hp = maxHp; localRig.root.position.set(0, 0, 0); }
-        updateHUD(`💥 Kena tembak! HP ${Math.round(hp)}`);
-      });
-
-      socket.on('playerDied', ({ id, killerName, dir }) => {
-        if (id === socket.id) {
-          localDeath(new THREE.Vector3(dir?.x || 0, 1, dir?.z || 0));
-        } else {
-          const rp = remotePlayers.get(id);
-          if (rp) {
-            ragdollifyRig(rp.rig, new THREE.Vector3(dir?.x || 0, 1, dir?.z || 0), 8);
-            remotePlayers.delete(id);
-            addKillfeed(`${killerName || 'Player'} ➤ Player`);
-            updateHUD();
+    socket.on('roomsList', rooms => {
+      const el = $('server-list');
+      if (!el) return;
+      if (!rooms || !rooms.length) {
+        el.innerHTML = '<div style="opacity:.6">Belum ada server aktif. Buat server pertama!</div>';
+        return;
+      }
+      el.innerHTML = rooms.map(r => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.08);gap:6px">
+          <div><b>${r.name}</b> <small style="opacity:.7">[${r.code}] • ${r.players}/${r.maxPlayers || 12} • ${r.theme}</small></div>
+          <button class="btn-sm" data-room="${r.code}">Join</button>
+        </div>
+      `).join('');
+      el.querySelectorAll('[data-room]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (socket && socket.connected) {
+            socket.emit('joinRoom', { code: btn.dataset.room });
+            if (!gameStarted) startGame('online');
           }
-        }
+        });
       });
+    });
 
-      socket.on('playerRespawn', ([id, data]) => {
-        if (id !== socket.id) createRemotePlayer(id, data);
+    socket.on('friendLookupResult', ({ code, username, online, roomCode }) => {
+      const f = friendsList.find(x => x.code === code);
+      if (f) {
+        f.username = username || f.username;
+        f.online = !!online;
+        f.roomCode = roomCode || null;
+        saveFriendsStorage();
+        renderFriendsUI();
+      }
+    });
+
+    socket.on('friendStatus', ({ code, username, online, roomCode }) => {
+      const f = friendsList.find(x => x.code === code);
+      if (f) {
+        f.username = username || f.username;
+        f.online = !!online;
+        f.roomCode = roomCode || null;
+        saveFriendsStorage();
+        renderFriendsUI();
+      }
+    });
+
+    socket.on('friendInvite', ({ fromName, fromCode, roomCode }) => {
+      showToast(`📨 ${fromName} (${fromCode}) mengundang ke Room [${roomCode}]`, 4500);
+      const modal = $('invite-modal');
+      if (modal) {
+        modal.innerHTML = `<div class="modal-box"><h3>📨 Undangan Server</h3>
+          <p><b>${fromName}</b> (${fromCode}) mengajak masuk room <b>${roomCode}</b></p>
+          <div class="row" style="margin-top:10px">
+            <button class="btn-main" id="inv-accept">Gabung</button>
+            <button class="btn-sm alt" id="inv-decline">Tolak</button>
+          </div></div>`;
+        modal.classList.remove('hidden');
+        $('inv-accept')?.addEventListener('click', () => {
+          modal.classList.add('hidden');
+          window.__joinFriendRoom(roomCode);
+        });
+        $('inv-decline')?.addEventListener('click', () => modal.classList.add('hidden'));
+      }
+    });
+
+    socket.on('roomJoined', room => {
+      currentRoomInfo = room;
+      inRoomCode = room.code;
+      worldConfig = {
+        seed: room.seed ?? 1337,
+        theme: room.theme ?? 'sunset',
+        density: room.density ?? 1,
+        gravity: room.grav ?? 22,
+        pvp: room.pvp !== false,
+        cops: room.cops !== false,
+        ragdoll: room.ragdoll !== false,
+        name: room.name || 'Ambox Room'
+      };
+      if (scene) applyTheme(worldConfig.theme);
+      showToast(`🏠 Masuk room ${room.name} [${room.code}]`);
+      updateHUD();
+    });
+
+    socket.on('init', ({ id, players }) => {
+      remotePlayers.forEach(rp => scene.remove(rp.rig.root));
+      remotePlayers.clear();
+      players.forEach(([pid, data]) => {
+        if (pid !== socket.id) createRemotePlayer(pid, data);
       });
-    }
+      updateHUD();
+    });
+
+    socket.on('playerJoin', ([id, data]) => {
+      if (id !== socket.id) createRemotePlayer(id, data);
+      updateHUD();
+    });
+
+    socket.on('playerMove', ([id, data]) => {
+      const rp = remotePlayers.get(id);
+      if (!rp) return;
+      rp.target.set(data.x, data.y, data.z);
+      rp.targetYaw = data.yaw || 0;
+    });
+
+    socket.on('playerLeave', id => {
+      const rp = remotePlayers.get(id);
+      if (rp) { scene.remove(rp.rig.root); remotePlayers.delete(id); }
+      updateHUD();
+    });
+
+    socket.on('playerShoot', ([id, data]) => {
+      const tracer = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.014, 0.8, 5),
+        new THREE.MeshBasicMaterial({ color: 0xff8844, transparent: true, opacity: 0.85 })
+      );
+      const dir = new THREE.Vector3(data.dx, data.dy, data.dz).normalize();
+      tracer.position.set(data.x, data.y, data.z).addScaledVector(dir, 0.8);
+      tracer.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      scene.add(tracer);
+      tracers.push({ mesh: tracer, life: 0.07 });
+    });
+
+    socket.on('takeDamage', ({ hp: newHp }) => {
+      hp = newHp;
+      const vig = $('damage-vignette');
+      if (vig) { vig.classList.add('hit'); setTimeout(() => vig.classList.remove('hit'), 180); }
+      if (hp <= 0) { hp = maxHp; localRig.root.position.set(0, 0, 0); }
+      updateHUD(`💥 Kena tembak! HP ${Math.round(hp)}`);
+    });
+
+    socket.on('playerDied', ({ id, killerName, dir }) => {
+      if (id === socket.id) {
+        localDeath(new THREE.Vector3(dir?.x || 0, 1, dir?.z || 0));
+      } else {
+        const rp = remotePlayers.get(id);
+        if (rp) {
+          ragdollifyRig(rp.rig, new THREE.Vector3(dir?.x || 0, 1, dir?.z || 0), 8);
+          remotePlayers.delete(id);
+          addKillfeed(`${killerName || 'Player'} ➤ Player`);
+          updateHUD();
+        }
+      }
+    });
+
+    socket.on('playerRespawn', ([id, data]) => {
+      if (id !== socket.id) createRemotePlayer(id, data);
+    });
+
     return socket;
   } catch (err) {
+    socketConnecting = false;
     if (statusEl) statusEl.textContent = '❌ ' + err.message + ' — pakai Mode Lokal';
     return null;
   }
@@ -2380,11 +2436,11 @@ function updateRemotePlayers(dt) {
   });
 }
 
-// ================= UI HANDLERS (AKUN, TEMAN, ROOM, TOKO) =================
+// ================= SHOP & UI =================
 function openShop() {
-  const modal = document.getElementById('shop-modal');
+  const modal = $('shop-modal');
   if (!modal) return;
-  document.getElementById('shop-money').textContent = '$' + money;
+  $('shop-money').textContent = '$' + money;
   modal.classList.remove('hidden');
   if (document.pointerLockElement) document.exitPointerLock?.();
 }
@@ -2409,13 +2465,13 @@ function buyShopItem(item) {
   if (item === 'speed') { speedMultiplier += 0.15; showToast('👟 Speed +15%'); }
   saveUserProgress();
   updateHUD();
-  document.getElementById('shop-money').textContent = '$' + money;
+  $('shop-money').textContent = '$' + money;
   updateAccountUI();
 }
 
 function readWorldConfigFromUI() {
-  const val = id => document.getElementById(id)?.value;
-  const chk = id => !!document.getElementById(id)?.checked;
+  const val = id => $(id)?.value;
+  const chk = id => !!$(id)?.checked;
   worldConfig = {
     name: (val('srv-name') || 'Ambox World').slice(0, 20),
     seed: Number(val('srv-seed')) || 1337,
@@ -2428,130 +2484,11 @@ function readWorldConfigFromUI() {
   };
 }
 
-function setupUIListeners() {
-  loadCurrentUser();
-  loadFriendsStorage();
-  applyUserToGame();
-  updateAccountUI();
-
-  document.getElementById('btn-register')?.addEventListener('click', () => {
-    const u = document.getElementById('inp-user').value;
-    const p = document.getElementById('inp-pass').value;
-    const res = createAccount(u, p);
-    showToast(res.msg);
-    updateAccountUI();
-  });
-
-  document.getElementById('btn-login')?.addEventListener('click', () => {
-    const u = document.getElementById('inp-user').value;
-    const p = document.getElementById('inp-pass').value;
-    const res = loginAccount(u, p);
-    showToast(res.msg);
-    updateAccountUI();
-  });
-
-  document.getElementById('btn-logout')?.addEventListener('click', () => {
-    saveUserProgress();
-    currentUser = null;
-    saveCurrentUser();
-    updateAccountUI();
-    showToast('Logout berhasil');
-  });
-
-  document.getElementById('btn-copy-code')?.addEventListener('click', () => {
-    if (!currentUser) return;
-    navigator.clipboard?.writeText(currentUser.code);
-    showToast('Kode profil disalin: ' + currentUser.code);
-  });
-
-  document.getElementById('btn-add-friend')?.addEventListener('click', () => {
-    const inp = document.getElementById('inp-friend-code');
-    addFriendByCode(inp.value);
-    inp.value = '';
-  });
-
-  document.getElementById('btn-host-server')?.addEventListener('click', async () => {
-    readWorldConfigFromUI();
-    const code = (document.getElementById('srv-code')?.value || 'AMBO').toUpperCase().slice(0, 4);
-    const s = await connectSocket();
-    if (!s) return;
-    s.emit('createRoom', {
-      name: worldConfig.name,
-      code,
-      seed: worldConfig.seed,
-      theme: worldConfig.theme,
-      density: worldConfig.density,
-      grav: worldConfig.gravity,
-      pvp: worldConfig.pvp,
-      cops: worldConfig.cops,
-      ragdoll: worldConfig.ragdoll
-    });
-    startGame('online');
-  });
-
-  document.getElementById('btn-join-room')?.addEventListener('click', async () => {
-    const code = (document.getElementById('inp-join-code')?.value || '').toUpperCase().trim();
-    if (code.length < 4) { showToast('Masukkan kode room 4 karakter'); return; }
-    const s = await connectSocket();
-    if (!s) return;
-    s.emit('joinRoom', { code });
-    startGame('online');
-  });
-
-  document.getElementById('btn-global-online')?.addEventListener('click', async () => {
-    readWorldConfigFromUI();
-    const s = await connectSocket();
-    if (!s) return;
-    startGame('online');
-  });
-
-  document.getElementById('btn-solo')?.addEventListener('click', () => {
-    readWorldConfigFromUI();
-    startGame('local');
-  });
-
-  document.getElementById('btn-shop')?.addEventListener('click', openShop);
-  document.getElementById('btn-wanted-test')?.addEventListener('click', () => addWanted(1));
-  document.getElementById('btn-close-shop')?.addEventListener('click', () => {
-    document.getElementById('shop-modal')?.classList.add('hidden');
-  });
-  document.querySelectorAll('.shop-item').forEach(btn => {
-    btn.addEventListener('click', () => buyShopItem(btn.dataset.item));
-  });
-
-  document.getElementById('btn-invite-friend')?.addEventListener('click', () => {
-    if (!currentRoomInfo) { showToast('Buat/join room dulu untuk mengundang'); return; }
-    const onlineFriends = friendsList.filter(f => f.online);
-    if (!onlineFriends.length) { showToast('Belum ada teman yang online'); return; }
-    if (socket && socket.connected) {
-      onlineFriends.forEach(f => socket.emit('inviteFriend', { code: f.code, roomCode: currentRoomInfo.code }));
-      showToast('📨 Undangan dikirim ke ' + onlineFriends.length + ' teman');
-    }
-  });
-
-  window.__joinFriendRoom = async (code) => {
-    const s = await connectSocket();
-    if (!s) return;
-    s.emit('joinRoom', { code });
-    const modal = document.getElementById('invite-modal');
-    if (modal) modal.classList.add('hidden');
-    if (!scene) startGame('online');
-  };
-
-  window.__inviteFriend = (code) => {
-    if (!currentRoomInfo) { showToast('Belum di dalam room'); return; }
-    if (socket && socket.connected) {
-      socket.emit('inviteFriend', { code, roomCode: currentRoomInfo.code });
-      showToast('📨 Undangan dikirim');
-    }
-  };
-}
-
 // ================= TOUCH CONTROLS =================
 function setupTouchControls() {
-  document.getElementById('touch-controls')?.classList.remove('hidden');
-  const joyBase = document.getElementById('joystick-base');
-  const joyKnob = document.getElementById('joystick-knob');
+  $('touch-controls')?.classList.remove('hidden');
+  const joyBase = $('joystick-base');
+  const joyKnob = $('joystick-knob');
   if (!joyBase || !joyKnob) return;
 
   let joyId = null, cx = 0, cy = 0;
@@ -2587,28 +2524,28 @@ function setupTouchControls() {
   joyBase.addEventListener('pointerup', resetJoy);
   joyBase.addEventListener('pointercancel', resetJoy);
 
-  const btnShoot = document.getElementById('btn-shoot');
+  const btnShoot = $('btn-shoot');
   btnShoot?.addEventListener('pointerdown', e => { e.preventDefault(); touchShoot = true; });
   btnShoot?.addEventListener('pointerup', () => touchShoot = false);
   btnShoot?.addEventListener('pointercancel', () => touchShoot = false);
 
-  document.getElementById('btn-vehicle')?.addEventListener('pointerdown', e => {
+  $('btn-vehicle')?.addEventListener('pointerdown', e => {
     e.preventDefault();
     if (inVehicle) exitVehicle();
     else if (nearVehicle) enterVehicle(nearVehicle);
   });
-  document.getElementById('btn-jump')?.addEventListener('pointerdown', e => {
+  $('btn-jump')?.addEventListener('pointerdown', e => {
     e.preventDefault();
     if (localPlayer && localPlayer.onGround && !inVehicle && !dead) {
       localPlayer.velocity.y = 7.8;
       localPlayer.onGround = false;
     }
   });
-  document.getElementById('btn-reload')?.addEventListener('pointerdown', e => {
+  $('btn-reload')?.addEventListener('pointerdown', e => {
     e.preventDefault();
     startReload();
   });
-  const btnAds = document.getElementById('btn-ads');
+  const btnAds = $('btn-ads');
   btnAds?.addEventListener('pointerdown', e => { e.preventDefault(); adsActive = true; updateHUD(); });
   btnAds?.addEventListener('pointerup', () => { adsActive = false; updateHUD(); });
   btnAds?.addEventListener('pointercancel', () => { adsActive = false; updateHUD(); });
@@ -2637,7 +2574,7 @@ function setupTouchControls() {
   renderer.domElement.addEventListener('pointercancel', endLook);
 }
 
-// ================= UPDATE PLAYER (FP) =================
+// ================= UPDATE PLAYER =================
 function updatePlayer(dt) {
   if (dead) {
     deadTimer -= dt;
@@ -2724,7 +2661,6 @@ function updatePlayer(dt) {
   }
 }
 
-// ================= STORM LIGHTNING EFFECT =================
 function updateWeatherFX(dt) {
   if (worldConfig.theme !== 'storm') return;
   lightningTimer -= dt;
@@ -2735,8 +2671,9 @@ function updateWeatherFX(dt) {
   }
 }
 
-// ================= ANIMATE LOOP =================
+// ================= ANIMATE =================
 function animate() {
+  if (!gameLoopRunning) return;
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
 
@@ -2761,46 +2698,178 @@ function animate() {
 // ================= START GAME =================
 function startGame(selectedMode) {
   isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-
-  document.getElementById('menu')?.classList.add('hidden');
-  document.getElementById('hud')?.classList.remove('hidden');
-  document.getElementById('quick-buttons')?.classList.remove('hidden');
-  document.getElementById('mission-bar')?.classList.remove('hidden');
-  document.getElementById('minimap')?.classList.remove('hidden');
-  document.getElementById('hint')?.classList.remove('hidden');
-  document.getElementById('crosshair')?.classList.remove('hidden');
-  document.getElementById('killfeed')?.classList.remove('hidden');
-
   mode = selectedMode || 'local';
+
+  $('menu')?.classList.add('hidden');
+  $('hud')?.classList.remove('hidden');
+  $('quick-buttons')?.classList.remove('hidden');
+  $('mission-bar')?.classList.remove('hidden');
+  $('minimap')?.classList.remove('hidden');
+  $('hint')?.classList.remove('hidden');
+  $('crosshair')?.classList.remove('hidden');
+  $('killfeed')?.classList.remove('hidden');
   document.body.classList.add('in-game');
 
-  if (!renderer) {
+  if (!gameStarted) {
+    gameStarted = true;
     initThree();
     startMission(0);
     if (isTouchDevice) setupTouchControls();
 
     const m = MISSIONS[0].target;
-    const d = Math.hypot(m.x, m.z);
+    const d = Math.hypot(m.x, m.z) || 1;
     yaw = Math.atan2(-m.x / d, -m.z / d);
     pitch = -0.05;
 
+    gameLoopRunning = true;
     animate();
   } else {
     applyTheme(worldConfig.theme);
   }
 
   if (!currentUser) {
-    const guestName = 'Guest' + Math.floor(Math.random() * 900 + 100);
-    localStorage.setItem('ambox_guest_name', guestName);
+    if (!localStorage.getItem('ambox_guest_name')) {
+      localStorage.setItem('ambox_guest_name', 'Guest' + Math.floor(Math.random() * 900 + 100));
+    }
   }
 
   updateHUD();
   updateAccountUI();
 }
 
-setupUIListeners();
+// ================= SETUP SEMUA LISTENER UI =================
+function setupUIListeners() {
+  loadCurrentUser();
+  loadFriendsStorage();
+  applyUserToGame();
+  updateAccountUI();
 
-// Global helpers untuk tombol HTML
-window.openShop = openShop;
-window.__joinFriendRoom = window.__joinFriendRoom || (async () => {});
-window.__inviteFriend = window.__inviteFriend || (() => {});
+  $('btn-register')?.addEventListener('click', () => {
+    const u = $('inp-user').value;
+    const p = $('inp-pass').value;
+    const res = createAccount(u, p);
+    showToast(res.msg);
+    updateAccountUI();
+  });
+
+  $('btn-login')?.addEventListener('click', () => {
+    const u = $('inp-user').value;
+    const p = $('inp-pass').value;
+    const res = loginAccount(u, p);
+    showToast(res.msg);
+    updateAccountUI();
+  });
+
+  $('btn-logout')?.addEventListener('click', () => {
+    saveUserProgress();
+    currentUser = null;
+    saveCurrentUser();
+    updateAccountUI();
+    showToast('Logout berhasil');
+  });
+
+  $('btn-copy-code')?.addEventListener('click', () => {
+    if (!currentUser) return;
+    navigator.clipboard?.writeText(currentUser.code);
+    showToast('Kode profil disalin: ' + currentUser.code);
+  });
+
+  $('prof-code')?.addEventListener('click', () => {
+    if (!currentUser) return;
+    navigator.clipboard?.writeText(currentUser.code);
+    showToast('Kode profil disalin: ' + currentUser.code);
+  });
+
+  $('btn-add-friend')?.addEventListener('click', () => {
+    const inp = $('inp-friend-code');
+    addFriendByCode(inp.value);
+    inp.value = '';
+  });
+
+  $('btn-host-server')?.addEventListener('click', async () => {
+    readWorldConfigFromUI();
+    const code = ($('srv-code')?.value || 'AMBO').toUpperCase().slice(0, 4);
+    const s = await connectSocket();
+    if (!s) {
+      showToast('Backend belum tersambung — mulai offline dulu');
+      startGame('local');
+      return;
+    }
+    s.emit('createRoom', {
+      name: worldConfig.name,
+      code,
+      seed: worldConfig.seed,
+      theme: worldConfig.theme,
+      density: worldConfig.density,
+      grav: worldConfig.gravity,
+      pvp: worldConfig.pvp,
+      cops: worldConfig.cops,
+      ragdoll: worldConfig.ragdoll
+    });
+    startGame('online');
+  });
+
+  $('btn-join-room')?.addEventListener('click', async () => {
+    const code = ($('inp-join-code')?.value || '').toUpperCase().trim();
+    if (code.length < 4) { showToast('Masukkan kode room 4 karakter'); return; }
+    const s = await connectSocket();
+    if (!s) { startGame('local'); return; }
+    s.emit('joinRoom', { code });
+    startGame('online');
+  });
+
+  $('btn-global-online')?.addEventListener('click', async () => {
+    readWorldConfigFromUI();
+    const s = await connectSocket();
+    if (!s) { startGame('local'); return; }
+    startGame('online');
+  });
+
+  $('btn-solo')?.addEventListener('click', () => {
+    readWorldConfigFromUI();
+    startGame('local');
+  });
+
+  $('btn-shop')?.addEventListener('click', openShop);
+  $('btn-wanted-test')?.addEventListener('click', () => addWanted(1));
+  $('btn-close-shop')?.addEventListener('click', () => {
+    $('shop-modal')?.classList.add('hidden');
+  });
+
+  document.querySelectorAll('.shop-item').forEach(btn => {
+    btn.addEventListener('click', () => buyShopItem(btn.dataset.item));
+  });
+
+  $('btn-invite-friend')?.addEventListener('click', () => {
+    if (!currentRoomInfo) { showToast('Buat/join room dulu untuk mengundang'); return; }
+    const onlineFriends = friendsList.filter(f => f.online);
+    if (!onlineFriends.length) { showToast('Belum ada teman yang online'); return; }
+    if (socket && socket.connected) {
+      onlineFriends.forEach(f => socket.emit('inviteFriend', { code: f.code, roomCode: currentRoomInfo.code }));
+      showToast('📨 Undangan dikirim ke ' + onlineFriends.length + ' teman');
+    } else {
+      showToast('Belum terhubung online');
+    }
+  });
+
+  window.__joinFriendRoom = async (code) => {
+    const c = String(code || '').toUpperCase().slice(0, 4);
+    const s = await connectSocket();
+    if (s) s.emit('joinRoom', { code: c });
+    const modal = $('invite-modal');
+    if (modal) modal.classList.add('hidden');
+    if (!gameStarted) startGame('online');
+  };
+
+  window.__inviteFriend = (code) => {
+    if (!currentRoomInfo) { showToast('Belum di dalam room'); return; }
+    if (socket && socket.connected) {
+      socket.emit('inviteFriend', { code, roomCode: currentRoomInfo.code });
+      showToast('📨 Undangan dikirim');
+    }
+  };
+}
+
+// Jalankan setup saat script siap (module sudah defer)
+setupUIListeners();
+console.log('Ambox v4.1 main.js loaded ✅');
