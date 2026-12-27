@@ -169,6 +169,23 @@ function makeAtmosphereAndClouds(sceneRef) {
   sceneRef.add(cloud);
   advancedCloudLayers.push(cloudMaterial);
 
+  // Screen-space-friendly volumetric light shaft approximation.
+  const shaft = new THREE.Mesh(
+    new THREE.ConeGeometry(15, 58, 32, 1, true),
+    new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, uTint: { value: new THREE.Color(0xffd9a0) } },
+      vertexShader: `varying vec3 vLocal; varying vec3 vWorld; void main(){ vLocal=position; vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `varying vec3 vLocal; varying vec3 vWorld; uniform float uTime; uniform vec3 uTint;
+        void main(){ float h=clamp((vLocal.y+29.0)/58.0,0.0,1.0); float radius=mix(15.0,.05,h); float radial=length(vLocal.xz)/max(radius,.05); float core=1.0-smoothstep(.08,1.0,radial); float fade=smoothstep(0.0,.22,h)*(1.0-smoothstep(.55,1.0,h)); float bands=.88+.12*sin(vWorld.y*.22+uTime*.7); float alpha=core*fade*bands*.075; gl_FragColor=vec4(uTint,alpha); }`
+    })
+  );
+  shaft.position.set(-34, 35, -26);
+  shaft.frustumCulled = false;
+  sceneRef.add(shaft);
+  advancedCloudLayers.push(shaft.material);
+
   const count = isTouchDevice ? 220 : 720;
   const positions = new Float32Array(count * 3);
   const seeds = new Float32Array(count);
