@@ -231,12 +231,6 @@ let sunLight, hemiLight;
 let lightningTimer = 0;
 let envTex;
 
-// Preview 360
-let previewRenderer, previewScene, previewCamera, previewModelGroup;
-let previewRotating = true;
-let previewDragging = false, previewLastX = 0;
-let previewYaw = 0.6;
-
 // ================= AKUN & TEMAN =================
 const STORAGE_KEYS = {
   ACCOUNTS: 'ambox_accounts_v6',
@@ -988,134 +982,6 @@ function animateRigWalk(rig, dt, speed, aiming = false) {
     rig.torso.rotation.x = THREE.MathUtils.lerp(rig.torso.rotation.x, 0, blend);
     rig.head.rotation.x = THREE.MathUtils.lerp(rig.head.rotation.x, 0, blend);
   }
-}
-
-// ================= PREVIEW 360 =================
-function initPreview() {
-  const canvas = $('preview-canvas');
-  if (!canvas) return;
-  const w = canvas.clientWidth || 320;
-  const h = canvas.clientHeight || 160;
-
-  previewRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  previewRenderer.setSize(w, h, false);
-  previewRenderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
-  previewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-  previewRenderer.outputColorSpace = THREE.SRGBColorSpace;
-
-  previewScene = new THREE.Scene();
-  previewCamera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
-  previewCamera.position.set(3.2, 2.2, 4.2);
-  previewCamera.lookAt(0, 0.9, 0);
-
-  const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x221a30, 1.3);
-  previewScene.add(hemi);
-  const dir = new THREE.DirectionalLight(0xfff3dd, 2.8);
-  dir.position.set(4, 8, 5);
-  previewScene.add(dir);
-  const rim = new THREE.PointLight(0x00e5ff, 1.4, 15);
-  rim.position.set(-4, 3, -3);
-  previewScene.add(rim);
-
-  // Lantai bundar
-  const floor = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.6, 2.6, 0.08, 36),
-    new THREE.MeshStandardMaterial({ color: 0x182238, roughness: 0.7, metalness: 0.25 })
-  );
-  floor.position.y = -0.04;
-  previewScene.add(floor);
-
-  previewModelGroup = new THREE.Group();
-  previewScene.add(previewModelGroup);
-
-  // Drag 360
-  canvas.addEventListener('pointerdown', e => {
-    previewDragging = true;
-    previewLastX = e.clientX;
-    canvas.setPointerCapture(e.pointerId);
-  });
-  canvas.addEventListener('pointermove', e => {
-    if (!previewDragging) return;
-    const dx = e.clientX - previewLastX;
-    previewLastX = e.clientX;
-    previewYaw += dx * 0.012;
-  });
-  const endDrag = () => { previewDragging = false; };
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', endDrag);
-
-  $('btn-toggle-rotate')?.addEventListener('click', () => {
-    previewRotating = !previewRotating;
-  });
-
-  refreshPreviewModel();
-}
-
-function refreshPreviewModel() {
-  if (!previewModelGroup) return;
-  while (previewModelGroup.children.length) {
-    previewModelGroup.remove(previewModelGroup.children[0]);
-  }
-
-  let activeTab = document.querySelector('.tab-btn.active')?.dataset.tab || 'play';
-
-  // Jika tab mobil → tampilkan mobil; jika karakter → tampilkan karakter; selain itu default mobil
-  if (activeTab === 'cars' || (activeTab !== 'character' && activeTab !== 'play')) {
-    const { group } = createCarModel(selectedCar, selectedCarColor);
-    group.scale.setScalar(0.85);
-    group.position.y = 0.06;
-    previewModelGroup.add(group);
-    previewCamera.position.set(3.4, 2.2, 4.4);
-    previewCamera.lookAt(0, 0.8, 0);
-    if ($('preview-label')) {
-      $('preview-label').textContent = `Preview 3D — ${CARS[selectedCar].name} (${selectedCarColor}) • Geser 360°`;
-    }
-  } else if (activeTab === 'character') {
-    const rig = createRig({ character: selectedCharacter });
-    rig.root.scale.setScalar(1.15);
-    rig.root.position.y = 0.05;
-    // Posisi pose santai untuk preview
-    rig.armR.rotation.x = -0.85;
-    rig.armL.rotation.x = -0.15;
-    previewModelGroup.add(rig.root);
-    previewCamera.position.set(2.2, 1.8, 3.0);
-    previewCamera.lookAt(0, 1.05, 0);
-    if ($('preview-label')) {
-      $('preview-label').textContent = `Preview 3D — ${CHARACTERS[selectedCharacter].name} • Geser 360°`;
-    }
-  } else {
-    const { group } = createCarModel(selectedCar, selectedCarColor);
-    group.scale.setScalar(0.8);
-    group.position.y = 0.06;
-    previewModelGroup.add(group);
-    previewCamera.position.set(3.4, 2.2, 4.4);
-    previewCamera.lookAt(0, 0.8, 0);
-  }
-}
-
-function updatePreview(dt) {
-  if (!previewRenderer || !previewModelGroup) return;
-  const canvas = $('preview-canvas');
-  if (!canvas || canvas.offsetParent === null) return;
-
-  const w = canvas.clientWidth || 320;
-  const h = canvas.clientHeight || 160;
-  if (canvas.width !== Math.floor(w * Math.min(devicePixelRatio, 1.75)) ||
-      canvas.height !== Math.floor(h * Math.min(devicePixelRatio, 1.75))) {
-    previewRenderer.setSize(w, h, false);
-    previewCamera.aspect = w / h;
-    previewCamera.updateProjectionMatrix();
-  }
-
-  if (previewRotating && !previewDragging) {
-    previewYaw += dt * 0.8;
-  }
-  previewModelGroup.rotation.y = previewYaw;
-
-  // Idle bob kecil
-  previewModelGroup.position.y = Math.sin(performance.now() * 0.0025) * 0.025;
-
-  previewRenderer.render(previewScene, previewCamera);
 }
 
 // ================= WORLD GENERATION (HILLSIDE / RAILWAY / DOWNTOWN) =================
@@ -3552,7 +3418,6 @@ function animate() {
   if (!gameLoopRunning) {
     requestAnimationFrame(animate);
     const dt = Math.min(clock ? clock.getDelta() : 0.016, 0.05);
-    updatePreview(dt);
     return;
   }
   requestAnimationFrame(animate);
@@ -3635,7 +3500,7 @@ function setupUI() {
       btn.classList.add('active');
       const tab = btn.dataset.tab;
       $('tab-' + tab)?.classList.remove('hidden');
-      refreshPreviewModel();
+
     });
   });
 
@@ -3664,7 +3529,7 @@ function setupUI() {
       selectedCharacter = card.dataset.char;
       const spec = CHARACTERS[selectedCharacter];
       if ($('selected-char-name')) $('selected-char-name').textContent = spec.name;
-      refreshPreviewModel();
+
       if (gameStarted && localRig) {
         // Ganti rig saat in-game
         scene.remove(localRig.root);
@@ -3701,7 +3566,7 @@ function setupUI() {
         inVehicle = newV;
         newV.occupied = true;
       }
-      refreshPreviewModel();
+
       if (mode === 'online' && socket?.connected) {
         socket.emit('setCarModel', { carModel: selectedCar });
       }
@@ -3711,7 +3576,7 @@ function setupUI() {
 
   $('car-color-select')?.addEventListener('change', e => {
     selectedCarColor = e.target.value;
-    refreshPreviewModel();
+
   });
 
   // Map selection
@@ -3903,6 +3768,6 @@ function setupUI() {
 
 // ================= BOOT =================
 setupUI();
-initPreview();
+
 animate();
 console.log('Ambox v6 main.js loaded ✅');
