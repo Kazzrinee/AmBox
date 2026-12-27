@@ -3785,6 +3785,7 @@ function setupUI() {
     if (!$('shop-modal')?.classList.contains('hidden')) return;
     if (gameStarted) setGamePaused(gameLoopRunning);
   });
+  $('btn-pause')?.addEventListener('click', () => setGamePaused(gameLoopRunning));
   $('btn-reset-settings')?.addEventListener('click', () => {
     gameSettings = { ...DEFAULT_SETTINGS };
     saveGameSettings();
