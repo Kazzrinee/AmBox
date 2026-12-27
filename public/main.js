@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // ================= KONFIGURASI BACKEND =================
-const BACKEND_URL = localStorage.getItem('ambox_backend') || 'http://localhost:3000';
+const BACKEND_URL = ambox-production.up.railway.app
 
 // ================= STATE GLOBAL =================
 let scene, camera, renderer, clock;
