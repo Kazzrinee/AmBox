@@ -81,6 +81,9 @@ function applyGameSettings() {
     sunLight?.shadow?.map?.dispose?.();
     sunLight?.shadow?.map && (sunLight.shadow.map = null);
   }
+  if (renderer && scene && camera && advancedGraphicsQuality !== gameSettings.quality) {
+    rebuildAdvancedGraphicsForQuality();
+  }
   const crosshair = $('crosshair');
   if (crosshair) crosshair.classList.toggle('settings-hidden', !gameSettings.crosshair);
 }
@@ -261,7 +264,7 @@ function makeAtmosphereAndClouds(sceneRef) {
     })
   );
   sky.frustumCulled = false;
-  sceneRef.add(sky);
+  advancedGraphicsGroup.add(sky);
 
   const cloudMaterial = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -277,7 +280,7 @@ function makeAtmosphereAndClouds(sceneRef) {
   cloud.rotation.x = -Math.PI / 2;
   cloud.position.set(0, 92, -80);
   cloud.frustumCulled = false;
-  sceneRef.add(cloud);
+  advancedGraphicsGroup.add(cloud);
   advancedCloudLayers.push(cloudMaterial);
 
   // Screen-space-friendly volumetric light shaft approximation.
@@ -294,7 +297,7 @@ function makeAtmosphereAndClouds(sceneRef) {
   );
   shaft.position.set(-34, 35, -26);
   shaft.frustumCulled = false;
-  sceneRef.add(shaft);
+  advancedGraphicsGroup.add(shaft);
   advancedCloudLayers.push(shaft.material);
 
   const count = isTouchDevice ? 220 : 720;
@@ -315,7 +318,7 @@ function makeAtmosphereAndClouds(sceneRef) {
     vertexShader:`attribute float aSeed; uniform float uTime; uniform float uPixelRatio; varying float vAlpha; void main(){ vec3 p=position; p.y=mod(p.y+uTime*(.8+aSeed*1.4),27.0); p.x+=sin(uTime*.22+aSeed*20.0)*.7; vec4 mv=modelViewMatrix*vec4(p,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=clamp((1.8+aSeed*2.2)*uPixelRatio*(90.0/-mv.z),1.0,5.0); vAlpha=.18+aSeed*.25; }`,
     fragmentShader:`varying float vAlpha; void main(){ float d=length(gl_PointCoord-.5); float a=smoothstep(.5,.05,d)*vAlpha; gl_FragColor=vec4(.76,.84,.91,a); }`
   }));
-  sceneRef.add(advancedParticleSystem);
+  advancedGraphicsGroup.add(advancedParticleSystem);
 
   if (gameSettings.quality === 'high' && !isTouchDevice) {
     try {
@@ -327,7 +330,7 @@ function makeAtmosphereAndClouds(sceneRef) {
       puddle.position.set(18,.035,12);
       puddle.material.transparent = true;
       puddle.material.opacity = .72;
-      sceneRef.add(puddle);
+      advancedGraphicsGroup.add(puddle);
     } catch (error) { console.warn('AmBox planar reflection unavailable:',error); }
   }
 }
@@ -337,6 +340,10 @@ function initAdvancedGraphics(sceneRef, cameraRef, rendererRef) {
   advancedCloudLayers = [];
   advancedParticleSystem = null;
   advancedComposer = null;
+  advancedGradePass = null;
+  advancedMotionPass = null;
+  advancedPreviousCamera = null;
+  advancedGraphicsGroup = null;
   if (isTouchDevice) return;
   advancedGraphicsGroup = new THREE.Group();
   sceneRef.add(advancedGraphicsGroup);
@@ -358,6 +365,37 @@ function initAdvancedGraphics(sceneRef, cameraRef, rendererRef) {
     }
   }
   advancedPreviousCamera = {x:cameraRef.rotation.x,y:cameraRef.rotation.y,z:cameraRef.rotation.z};
+}
+
+function rebuildAdvancedGraphicsForQuality() {
+  if (!renderer || !scene || !camera) return;
+
+  if (advancedComposer) {
+    advancedComposer.dispose();
+    advancedComposer = null;
+  }
+
+  if (advancedGraphicsGroup) {
+    scene.remove(advancedGraphicsGroup);
+    advancedGraphicsGroup.traverse(object => object.renderTarget?.dispose?.());
+    disposeWorldObjectResources(advancedGraphicsGroup);
+    advancedGraphicsGroup = null;
+  }
+
+  advancedCloudLayers = [];
+  advancedParticleSystem = null;
+  advancedGradePass = null;
+  advancedMotionPass = null;
+  advancedPreviousCamera = null;
+
+  if (envTex) {
+    envTex.dispose();
+    envTex = null;
+  }
+  scene.environment = null;
+
+  buildEnvironmentMap();
+  initAdvancedGraphics(scene, camera, renderer);
 }
 
 function renderAdvancedGraphics(dt, cameraRef, rendererRef, sceneRef) {
