@@ -2,316 +2,457 @@ import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import fs from 'fs';
-import crypto from 'crypto';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DATA_FILE = path.join(__dirname, 'ambox_data.json');
 
 const app = express();
 app.use(express.json());
-app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  res.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  if (req.method === 'OPTIONS') return res.sendStatus(200);
-  next();
-});
+app.get('/', (req, res) => res.send('Ambox v4 server aktif'));
 
-const DB_FILE = './ambox-db.json';
-let db = { users: {}, codes: {}, servers: {} };
-
-function loadDB() {
-  try {
-    if (fs.existsSync(DB_FILE)) {
-      db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-      if (!db.users) db.users = {};
-      if (!db.codes) db.codes = {};
-      if (!db.servers) db.servers = {};
-    }
-  } catch (e) { console.error('DB load error', e); }
-}
-function saveDB() {
-  try { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2)); } catch (e) {}
-}
-loadDB();
-
-function hashPass(p) {
-  return crypto.createHash('sha256').update(String(p) + '::ambox').digest('hex');
-}
-function makeFriendCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code;
-  do {
-    let s = '';
-    for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
-    code = 'AMB-' + s;
-  } while (db.codes[code]);
-  return code;
-}
-function publicUser(u) {
-  return {
-    username: u.username,
-    friendCode: u.friendCode,
-    friends: u.friends || [],
-    money: u.money || 0,
-    kills: u.kills || 0,
-    missions: u.missions || 0,
-    rank: u.rank || 'Pemula',
-    project: u.project || {
-      worldName: 'Basis Ambox Senja',
-      seed: 1337,
-      time: 'sunset',
-      density: 70,
-      baseX: 0,
-      baseZ: -20
-    }
-  };
-}
-
-// ===== REST API =====
-app.get('/', (req, res) => res.send('Ambox v4 Server Aktif'));
-
-app.post('/api/register', (req, res) => {
-  const { username, password } = req.body || {};
-  if (!username || username.length < 3) return res.status(400).json({ error: 'Username minimal 3 huruf' });
-  if (!password || password.length < 3) return res.status(400).json({ error: 'Password minimal 3 huruf' });
-  const key = username.toLowerCase();
-  if (db.users[key]) return res.status(400).json({ error: 'Username sudah dipakai' });
-  const friendCode = makeFriendCode();
-  const user = {
-    username,
-    pass: hashPass(password),
-    friendCode,
-    friends: [],
-    money: 0,
-    kills: 0,
-    missions: 0,
-    rank: 'Pemula',
-    project: {
-      worldName: 'Basis ' + username,
-      seed: Math.floor(Math.random() * 90000 + 1000),
-      time: 'sunset',
-      density: 70,
-      baseX: 0,
-      baseZ: -20
-    }
-  };
-  db.users[key] = user;
-  db.codes[friendCode] = key;
-  saveDB();
-  res.json({ user: publicUser(user) });
-});
-
-app.post('/api/login', (req, res) => {
-  const { username, password } = req.body || {};
-  const key = String(username || '').toLowerCase();
-  const user = db.users[key];
-  if (!user || user.pass !== hashPass(password)) {
-    return res.status(400).json({ error: 'Username atau password salah' });
-  }
-  res.json({ user: publicUser(user) });
-});
-
-app.post('/api/save', (req, res) => {
-  const { friendCode, project, money, kills, missions } = req.body || {};
-  const key = db.codes[friendCode];
-  if (!key || !db.users[key]) return res.status(404).json({ error: 'User tidak ditemukan' });
-  const u = db.users[key];
-  if (project) u.project = { ...u.project, ...project };
-  if (typeof money === 'number') u.money = money;
-  if (typeof kills === 'number') u.kills = kills;
-  if (typeof missions === 'number') u.missions = missions;
-  u.rank = u.missions >= 5 ? 'Legenda Ambox' : u.missions >= 2 ? 'Veteran' : u.kills >= 10 ? 'Pejuang' : 'Pemula';
-  saveDB();
-  res.json({ user: publicUser(u) });
-});
-
-app.post('/api/friends/add', (req, res) => {
-  const { myCode, targetCode } = req.body || {};
-  const myKey = db.codes[myCode];
-  const targetKey = db.codes[String(targetCode || '').toUpperCase().trim()];
-  if (!myKey) return res.status(400).json({ error: 'Login dulu' });
-  if (!targetKey) return res.status(404).json({ error: 'Kode teman tidak ditemukan' });
-  if (myKey === targetKey) return res.status(400).json({ error: 'Tidak bisa tambah diri sendiri' });
-  const me = db.users[myKey];
-  const target = db.users[targetKey];
-  if (!me.friends.includes(target.friendCode)) me.friends.push(target.friendCode);
-  if (!target.friends.includes(me.friendCode)) target.friends.push(me.friendCode);
-  saveDB();
-  res.json({ user: publicUser(me), added: publicUser(target) });
-});
-
-app.get('/api/friends/:code', (req, res) => {
-  const code = req.params.code;
-  const key = db.codes[code];
-  if (!key || !db.users[key]) return res.status(404).json({ error: 'Tidak ada' });
-  const u = db.users[key];
-  const list = (u.friends || []).map(fc => {
-    const fk = db.codes[fc];
-    const fu = fk ? db.users[fk] : null;
-    return fu ? {
-      username: fu.username,
-      friendCode: fu.friendCode,
-      online: io.sockets.sockets.has(fu.socketId || ''),
-      serverId: fu.serverId || null
-    } : null;
-  }).filter(Boolean);
-  res.json({ friends: list });
-});
-
-app.get('/api/servers', (req, res) => {
-  const list = Object.values(db.servers || {}).map(s => ({
-    id: s.id, name: s.name, hostName: s.hostName, hostCode: s.hostCode,
-    world: s.world, players: Object.keys(s.players || {}).length,
-    hasPass: !!s.password, createdAt: s.createdAt
-  }));
-  res.json({ servers: list });
-});
-
-app.post('/api/servers/create', (req, res) => {
-  const { name, hostName, hostCode, password, world } = req.body || {};
-  const id = 'SRV-' + Math.random().toString(36).slice(2, 7).toUpperCase();
-  const server = {
-    id,
-    name: (name || 'Server Ambox').slice(0, 24),
-    hostName: hostName || 'Host',
-    hostCode: hostCode || 'GUEST',
-    password: password || '',
-    world: world || { worldName: 'Kota Senja', seed: 1337, time: 'sunset', density: 70, baseX: 0, baseZ: -20 },
-    players: {},
-    createdAt: Date.now()
-  };
-  db.servers[id] = server;
-  saveDB();
-  res.json({ server });
-});
-
-// ===== SOCKET.IO =====
 const httpServer = createServer(app);
-const io = new Server(httpServer, { cors: { origin: '*' } });
+const io = new Server(httpServer, {
+  cors: { origin: '*', methods: ['GET', 'POST'] }
+});
 
-const livePlayers = new Map();
+// ================= PERSISTENCE =================
+let savedProfiles = {}; // key: username lowercase -> profile object
+try {
+  if (fs.existsSync(DATA_FILE)) {
+    savedProfiles = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) || {};
+  }
+} catch (e) {
+  console.warn('Gagal baca data profil:', e.message);
+}
 
-io.on('connection', (socket) => {
-  console.log('Socket connected', socket.id);
-
-  socket.on('auth', (data) => {
-    const code = data?.friendCode || 'GUEST';
-    const key = db.codes[code];
-    const u = key ? db.users[key] : null;
-    if (u) u.socketId = socket.id;
-    socket.data.friendCode = code;
-    socket.data.username = u ? u.username : (data?.name || 'Player');
-  });
-
-  socket.on('joinServer', ({ serverId, playerName, friendCode }) => {
-    let srv = db.servers[serverId];
-    if (!srv) {
-      // auto-create default room
-      const id = serverId || 'MAIN';
-      srv = {
-        id, name: 'Kota Utama Ambox', hostName: 'System', hostCode: 'SYS',
-        password: '', world: { worldName: 'Kota Senja', seed: 1337, time: 'sunset', density: 70, baseX: 0, baseZ: -20 },
-        players: {}, createdAt: Date.now()
-      };
-      db.servers[id] = srv;
-      saveDB();
+let saveTimer = null;
+function persistProfilesSoon() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      fs.writeFileSync(DATA_FILE, JSON.stringify(savedProfiles, null, 2));
+    } catch (e) {
+      console.warn('Gagal simpan profil:', e.message);
     }
+  }, 800);
+}
 
-    socket.join(srv.id);
-    socket.data.serverId = srv.id;
-    socket.data.username = playerName || socket.data.username || 'Player';
-    socket.data.friendCode = friendCode || socket.data.friendCode || 'GUEST';
+// ================= STATE =================
+const players = new Map();     // socket.id -> player state
+const codeToSocket = new Map(); // AMB-XXXX -> socket.id
+const watchers = new Map();     // code -> Set(socketId)
+const rooms = new Map();        // roomCode -> room object
 
-    const pData = {
-      id: socket.id,
-      name: socket.data.username,
-      friendCode: socket.data.friendCode,
-      x: srv.world.baseX || 0,
-      y: 0,
-      z: (srv.world.baseZ || -20) + 3,
-      yaw: 0, hp: 100, inVehicle: false, anim: 0
-    };
-    srv.players[socket.id] = pData;
-    livePlayers.set(socket.id, pData);
-
-    socket.emit('serverJoined', {
-      server: { id: srv.id, name: srv.name, world: srv.world, hostCode: srv.hostCode },
-      selfId: socket.id,
-      players: Object.values(srv.players)
+// Default global room
+function ensureGlobalRoom() {
+  if (!rooms.has('GLOB')) {
+    rooms.set('GLOB', {
+      code: 'GLOB',
+      name: 'Global World',
+      seed: 1337,
+      theme: 'sunset',
+      density: 1,
+      grav: 22,
+      pvp: true,
+      cops: true,
+      ragdoll: true,
+      maxPlayers: 32,
+      hostId: null,
+      players: new Set()
     });
-    socket.to(srv.id).emit('playerJoin', pData);
-    saveDB();
+  }
+  return rooms.get('GLOB');
+}
+ensureGlobalRoom();
+
+function getRoomPublicList() {
+  const arr = [];
+  rooms.forEach(r => {
+    arr.push({
+      code: r.code,
+      name: r.name,
+      players: r.players.size,
+      maxPlayers: r.maxPlayers,
+      theme: r.theme,
+      seed: r.seed
+    });
+  });
+  return arr;
+}
+
+function broadcastRooms() {
+  io.emit('roomsList', getRoomPublicList());
+}
+
+function broadcastFriendStatus(code) {
+  const online = codeToSocket.has(code);
+  let username = '';
+  let roomCode = null;
+  if (online) {
+    const sid = codeToSocket.get(code);
+    const p = players.get(sid);
+    if (p) {
+      username = p.name;
+      roomCode = p.roomCode && p.roomCode !== 'GLOB' ? p.roomCode : null;
+    }
+  }
+  if (!username) {
+    for (const key in savedProfiles) {
+      if (savedProfiles[key].code === code) {
+        username = savedProfiles[key].username;
+        break;
+      }
+    }
+  }
+  const payload = { code, username, online, roomCode };
+  io.emit('friendStatus', payload);
+  const wSet = watchers.get(code);
+  if (wSet) {
+    wSet.forEach(sid => {
+      const s = io.sockets.sockets.get(sid);
+      if (s) s.emit('friendStatus', payload);
+    });
+  }
+}
+
+function sanitizeRoomConfig(data, fallbackCode) {
+  return {
+    code: String(data.code || fallbackCode || 'AMBO').toUpperCase().slice(0, 4).replace(/[^A-Z0-9]/g, '') || 'AMBO',
+    name: String(data.name || 'Ambox Room').slice(0, 20),
+    seed: Number.isFinite(Number(data.seed)) ? Number(data.seed) : 1337,
+    theme: ['sunset', 'day', 'night', 'storm'].includes(data.theme) ? data.theme : 'sunset',
+    density: Math.max(0.4, Math.min(2, Number(data.density) || 1)),
+    grav: Math.max(5, Math.min(25, Number(data.grav) || 22)),
+    pvp: data.pvp !== false,
+    cops: data.cops !== false,
+    ragdoll: data.ragdoll !== false,
+    maxPlayers: 16
+  };
+}
+
+function serializeRoomPlayers(roomCode) {
+  const out = [];
+  players.forEach((p, id) => {
+    if (p.roomCode === roomCode) {
+      out.push([id, {
+        x: p.x, y: p.y, z: p.z, yaw: p.yaw, name: p.name, hp: p.hp, inVehicle: p.inVehicle
+      }]);
+    }
+  });
+  return out;
+}
+
+function moveSocketToRoom(socket, room) {
+  const p = players.get(socket.id);
+  if (!p) return;
+
+  const prevCode = p.roomCode;
+  if (prevCode && rooms.has(prevCode)) {
+    const prevRoom = rooms.get(prevCode);
+    prevRoom.players.delete(socket.id);
+    if (prevCode !== 'GLOB') {
+      socket.leave(prevCode);
+      socket.to(prevCode).emit('playerLeave', socket.id);
+      if (prevRoom.players.size === 0) rooms.delete(prevCode);
+    }
+  }
+
+  p.roomCode = room.code;
+  p.x = 0; p.y = 0; p.z = 0; p.yaw = 0;
+  room.players.add(socket.id);
+  socket.join(room.code);
+
+  socket.emit('roomJoined', {
+    code: room.code,
+    name: room.name,
+    seed: room.seed,
+    theme: room.theme,
+    density: room.density,
+    grav: room.grav,
+    pvp: room.pvp,
+    cops: room.cops,
+    ragdoll: room.ragdoll
   });
 
+  socket.emit('init', {
+    id: socket.id,
+    players: serializeRoomPlayers(room.code)
+  });
+
+  socket.to(room.code).emit('playerJoin', [socket.id, {
+    x: p.x, y: p.y, z: p.z, yaw: p.yaw, name: p.name, hp: p.hp, inVehicle: p.inVehicle
+  }]);
+
+  if (p.code) broadcastFriendStatus(p.code);
+  broadcastRooms();
+}
+
+// ================= SOCKET CONNECTION =================
+io.on('connection', (socket) => {
+  const qName = String(socket.handshake.query.name || 'Player').slice(0, 16);
+  const qCode = String(socket.handshake.query.code || '').toUpperCase();
+
+  const player = {
+    id: socket.id,
+    name: qName,
+    code: qCode || null,
+    x: 0, y: 0, z: 0, yaw: 0,
+    hp: 100,
+    inVehicle: false,
+    roomCode: 'GLOB'
+  };
+  players.set(socket.id, player);
+
+  if (qCode) {
+    codeToSocket.set(qCode, socket.id);
+    if (!savedProfiles[qName.toLowerCase()]) {
+      savedProfiles[qName.toLowerCase()] = { username: qName, code: qCode };
+      persistProfilesSoon();
+    }
+  }
+
+  ensureGlobalRoom().players.add(socket.id);
+  socket.join('GLOB');
+
+  socket.emit('roomsList', getRoomPublicList());
+  socket.emit('roomJoined', {
+    code: 'GLOB', name: 'Global World',
+    seed: 1337, theme: 'sunset', density: 1, grav: 22,
+    pvp: true, cops: true, ragdoll: true
+  });
+  socket.emit('init', {
+    id: socket.id,
+    players: serializeRoomPlayers('GLOB')
+  });
+  socket.to('GLOB').emit('playerJoin', [socket.id, {
+    x: player.x, y: player.y, z: player.z, yaw: player.yaw,
+    name: player.name, hp: player.hp, inVehicle: player.inVehicle
+  }]);
+
+  if (qCode) broadcastFriendStatus(qCode);
+  broadcastRooms();
+
+  // ===== AKUN & PROFIL =====
+  socket.on('registerUser', ({ username, code }) => {
+    const uname = String(username || player.name || 'Player').slice(0, 16);
+    const ucode = String(code || player.code || '').toUpperCase();
+    player.name = uname;
+    if (ucode) {
+      if (player.code && codeToSocket.get(player.code) === socket.id) {
+        codeToSocket.delete(player.code);
+      }
+      player.code = ucode;
+      codeToSocket.set(ucode, socket.id);
+      const key = uname.toLowerCase();
+      if (!savedProfiles[key]) savedProfiles[key] = { username: uname, code: ucode };
+      else {
+        savedProfiles[key].username = uname;
+        savedProfiles[key].code = ucode;
+      }
+      persistProfilesSoon();
+      broadcastFriendStatus(ucode);
+    }
+  });
+
+  socket.on('saveProfile', (data) => {
+    const uname = String(data.username || player.name || 'Player').slice(0, 16).toLowerCase();
+    const ucode = String(data.code || player.code || '').toUpperCase();
+    savedProfiles[uname] = {
+      username: data.username || player.name,
+      code: ucode,
+      money: Number(data.money) || 0,
+      kills: Number(data.kills) || 0,
+      level: Number(data.level) || 1,
+      unlockedWeapons: Array.isArray(data.unlockedWeapons) ? data.unlockedWeapons.slice(0, 10) : ['pistol'],
+      speedMultiplier: Number(data.speedMultiplier) || 1,
+      maxHp: Number(data.maxHp) || 100
+    };
+    persistProfilesSoon();
+    if (ucode) broadcastFriendStatus(ucode);
+  });
+
+  // ===== TEMAN =====
+  socket.on('lookupFriend', ({ code }) => {
+    const c = String(code || '').toUpperCase();
+    const online = codeToSocket.has(c);
+    let username = '';
+    let roomCode = null;
+    if (online) {
+      const sid = codeToSocket.get(c);
+      const p = players.get(sid);
+      if (p) {
+        username = p.name;
+        roomCode = p.roomCode && p.roomCode !== 'GLOB' ? p.roomCode : null;
+      }
+    }
+    if (!username) {
+      for (const key in savedProfiles) {
+        if (savedProfiles[key].code === c) {
+          username = savedProfiles[key].username;
+          break;
+        }
+      }
+    }
+    socket.emit('friendLookupResult', {
+      code: c,
+      username: username || 'Tidak Ditemukan',
+      online,
+      roomCode
+    });
+  });
+
+  socket.on('watchFriend', ({ code }) => {
+    const c = String(code || '').toUpperCase();
+    if (!watchers.has(c)) watchers.set(c, new Set());
+    watchers.get(c).add(socket.id);
+    socket.on('disconnect', () => {
+      watchers.get(c)?.delete(socket.id);
+    });
+  });
+
+  socket.on('inviteFriend', ({ code, roomCode }) => {
+    const c = String(code || '').toUpperCase();
+    const targetSid = codeToSocket.get(c);
+    if (!targetSid) return;
+    const room = rooms.get(roomCode);
+    if (!room) return;
+    const sender = players.get(socket.id);
+    io.to(targetSid).emit('friendInvite', {
+      fromName: sender?.name || 'Player',
+      fromCode: sender?.code || '',
+      roomCode: room.code
+    });
+  });
+
+  // ===== ROOM / CUSTOM SERVER =====
+  socket.on('createRoom', (rawConfig) => {
+    const cfg = sanitizeRoomConfig(rawConfig || {}, 'AMBO');
+    if (rooms.has(cfg.code) && cfg.code !== 'GLOB') {
+      // jika sudah ada dan kosong, timpa
+      const existing = rooms.get(cfg.code);
+      if (existing.players.size > 0 && existing.hostId !== socket.id) {
+        cfg.code = cfg.code.slice(0, 3) + Math.floor(Math.random() * 10);
+      }
+    }
+    const room = {
+      ...cfg,
+      hostId: socket.id,
+      players: new Set()
+    };
+    rooms.set(room.code, room);
+    moveSocketToRoom(socket, room);
+  });
+
+  socket.on('joinRoom', ({ code }) => {
+    const c = String(code || '').toUpperCase().slice(0, 4);
+    let room = rooms.get(c);
+    if (!room) {
+      // auto-create room dengan kode tsb agar teman tetap bisa main
+      room = {
+        ...sanitizeRoomConfig({ code: c, name: 'Room ' + c }, c),
+        hostId: null,
+        players: new Set()
+      };
+      rooms.set(c, room);
+    }
+    moveSocketToRoom(socket, room);
+  });
+
+  // ===== GAMEPLAY SYNC (PER ROOM) =====
   socket.on('move', (data) => {
-    const sid = socket.data.serverId;
-    if (!sid || !db.servers[sid]) return;
-    const p = db.servers[sid].players[socket.id];
+    const p = players.get(socket.id);
     if (!p) return;
-    p.x = data.x; p.y = data.y; p.z = data.z;
-    p.yaw = data.yaw || 0;
+    p.x = Number(data.x) || 0;
+    p.y = Number(data.y) || 0;
+    p.z = Number(data.z) || 0;
+    p.yaw = Number(data.yaw) || 0;
     p.inVehicle = !!data.inVehicle;
-    p.anim = data.anim || 0;
-    socket.to(sid).emit('playerMove', data);
+    socket.to(p.roomCode).emit('playerMove', [socket.id, data]);
   });
 
   socket.on('shoot', (data) => {
-    const sid = socket.data.serverId;
-    if (!sid) return;
-    socket.to(sid).emit('playerShoot', { id: socket.id, ...data });
+    const p = players.get(socket.id);
+    if (!p) return;
+    socket.to(p.roomCode).emit('playerShoot', [socket.id, data]);
   });
 
-  socket.on('hit', ({ targetId, damage, dir }) => {
-    const sid = socket.data.serverId;
-    if (!sid || !db.servers[sid]) return;
-    const target = db.servers[sid].players[targetId];
-    if (!target) return;
-    target.hp -= damage;
-    io.to(targetId).emit('takeDamage', { from: socket.id, hp: target.hp });
+  socket.on('hit', ({ targetId, damage }) => {
+    const attacker = players.get(socket.id);
+    const target = players.get(targetId);
+    if (!attacker || !target) return;
+    if (attacker.roomCode !== target.roomCode) return;
+
+    const room = rooms.get(attacker.roomCode);
+    if (room && room.code !== 'GLOB' && !room.pvp) {
+      socket.emit('takeDamage', { hp: 100 });
+      return;
+    }
+
+    target.hp -= Number(damage) || 25;
+    io.to(targetId).emit('takeDamage', {
+      from: socket.id,
+      damage: Number(damage) || 25,
+      hp: target.hp
+    });
+
     if (target.hp <= 0) {
-      target.hp = 100;
-      io.to(sid).emit('playerDied', {
+      const dir = {
+        x: target.x - attacker.x,
+        y: 0,
+        z: target.z - attacker.z
+      };
+      io.to(target.roomCode).emit('playerDied', {
         id: targetId,
         killer: socket.id,
-        dir: dir || { x: 0, y: 1, z: 0 }
+        killerName: attacker.name,
+        dir
       });
+      target.hp = 100;
+      target.x = 0; target.y = 0; target.z = 0;
+      setTimeout(() => {
+        if (players.has(targetId)) {
+          const t = players.get(targetId);
+          io.to(t.roomCode).emit('playerRespawn', [targetId, {
+            x: t.x, y: t.y, z: t.z, yaw: t.yaw,
+            name: t.name, hp: t.hp, inVehicle: false
+          }]);
+        }
+      }, 2200);
     }
   });
 
-  socket.on('spawnRagdoll', ({ x, y, z, dir, shirtColor, name }) => {
-    const sid = socket.data.serverId;
-    if (sid) socket.to(sid).emit('remoteRagdoll', { x, y, z, dir, shirtColor, name });
+  socket.on('missionComplete', (missionId) => {
+    const p = players.get(socket.id);
+    if (!p) return;
+    io.to(p.roomCode).emit('missionDone', { id: socket.id, missionId });
   });
 
-  socket.on('explosion', ({ x, y, z }) => {
-    const sid = socket.data.serverId;
-    if (sid) socket.to(sid).emit('remoteExplosion', { x, y, z });
-  });
-
-  socket.on('chat', (msg) => {
-    const sid = socket.data.serverId;
-    if (!sid || !msg) return;
-    io.to(sid).emit('chatMsg', {
-      name: socket.data.username || 'Player',
-      text: String(msg).slice(0, 90)
-    });
-  });
-
-  socket.on('friendNotify', ({ targetCode, text }) => {
-    const tk = db.codes[targetCode];
-    if (!tk) return;
-    const tu = db.users[tk];
-    if (tu?.socketId) io.to(tu.socketId).emit('friendNotify', { text });
-  });
-
+  // ===== DISCONNECT =====
   socket.on('disconnect', () => {
-    const sid = socket.data.serverId;
-    if (sid && db.servers[sid]) {
-      delete db.servers[sid].players[socket.id];
-      socket.to(sid).emit('playerLeave', socket.id);
-      saveDB();
+    const p = players.get(socket.id);
+    if (p) {
+      if (p.code && codeToSocket.get(p.code) === socket.id) {
+        codeToSocket.delete(p.code);
+      }
+      const room = rooms.get(p.roomCode);
+      if (room) {
+        room.players.delete(socket.id);
+        if (room.code !== 'GLOB' && room.players.size === 0) {
+          rooms.delete(room.code);
+        }
+      }
+      socket.to(p.roomCode).emit('playerLeave', socket.id);
+      if (p.code) broadcastFriendStatus(p.code);
     }
-    livePlayers.delete(socket.id);
+    players.delete(socket.id);
+    broadcastRooms();
   });
 });
 
 const PORT = process.env.PORT || 3000;
-httpServer.listen(PORT, () => console.log(`Ambox Server v4: http://localhost:${PORT}`));
+httpServer.listen(PORT, () => {
+  console.log(`Ambox v4 server jalan di http://localhost:${PORT}`);
+});
