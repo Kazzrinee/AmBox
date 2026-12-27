@@ -1556,6 +1556,55 @@ function addInstancedHillsideTrees(count) {
   worldGroup.add(trunks, leaves);
 }
 
+function addInstancedBuildingBatches(buildings, textures, materialOptions, includeRoofs = false) {
+  if (!buildings.length) return;
+
+  const groups = textures.map(() => []);
+  for (const building of buildings) groups[building.textureIndex].push(building);
+
+  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  const transform = new THREE.Object3D();
+
+  groups.forEach((items, index) => {
+    if (!items.length) {
+      textures[index]?.dispose();
+      return;
+    }
+    const material = new THREE.MeshStandardMaterial({
+      map: textures[index],
+      ...materialOptions
+    });
+    const batch = new THREE.InstancedMesh(geometry, material, items.length);
+    items.forEach((building, instanceIndex) => {
+      transform.position.set(building.x, building.h / 2, building.z);
+      transform.rotation.set(0, 0, 0);
+      transform.scale.set(building.w, building.h, building.d);
+      transform.updateMatrix();
+      batch.setMatrixAt(instanceIndex, transform.matrix);
+    });
+    batch.count = items.length;
+    batch.instanceMatrix.needsUpdate = true;
+    batch.castShadow = true;
+    batch.receiveShadow = true;
+    worldGroup.add(batch);
+  });
+
+  if (includeRoofs) {
+    const roofMaterial = new THREE.MeshStandardMaterial({ color: 0x5b6570, roughness: 0.85 });
+    const roofs = new THREE.InstancedMesh(geometry, roofMaterial, buildings.length);
+    buildings.forEach((building, instanceIndex) => {
+      transform.position.set(building.x, building.h + 0.2, building.z);
+      transform.rotation.set(0, 0, 0);
+      transform.scale.set(building.w + 0.8, 0.4, building.d + 0.8);
+      transform.updateMatrix();
+      roofs.setMatrixAt(instanceIndex, transform.matrix);
+    });
+    roofs.count = buildings.length;
+    roofs.instanceMatrix.needsUpdate = true;
+    worldGroup.add(roofs);
+  }
+}
+
 function buildHillsideMap() {
   // Jalan utama menurun + persimpangan (inspirasi Foto 4)
   addRoadStrip(0, 0, 10, 360);
@@ -1586,6 +1635,7 @@ function buildHillsideMap() {
   const palette = ['#e8e2d5', '#c8dcf0', '#f0c8c8', '#f2e2b8', '#d6e4ea', '#f4cfa6'];
   const textures = palette.map(c => makeBuildingTexture(c, 0.25, 'warm'));
 
+  const buildings = [];
   for (let bx = -160; bx <= 120; bx += 40) {
     for (let bz = -160; bz <= 120; bz += 40) {
       const cx = bx + 20, cz = bz + 20;
@@ -1595,26 +1645,11 @@ function buildHillsideMap() {
       const w = 12 + rng() * 8;
       const d = 12 + rng() * 6;
       const h = 10 + rng() * 28;
-      const mat = new THREE.MeshStandardMaterial({
-        map: textures[Math.floor(rng() * textures.length)],
-        roughness: 0.72,
-        metalness: 0.06
-      });
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      b.position.set(cx, h / 2, cz);
-      b.castShadow = true;
-      b.receiveShadow = true;
-      worldGroup.add(b);
-
-      // Balkon / atap datar
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(w + 0.8, 0.4, d + 0.8),
-        new THREE.MeshStandardMaterial({ color: 0x5b6570, roughness: 0.85 })
-      );
-      roof.position.set(cx, h + 0.2, cz);
-      worldGroup.add(roof);
+      const textureIndex = Math.floor(rng() * textures.length);
+      buildings.push({ x: cx, z: cz, w, d, h, textureIndex });
     }
   }
+  addInstancedBuildingBatches(buildings, textures, { roughness: 0.72, metalness: 0.06 }, true);
 
   // Pohon statis memakai dua draw call melalui InstancedMesh.
   addInstancedHillsideTrees(isTouchDevice ? 28 : 65);
@@ -1687,6 +1722,7 @@ function buildRailwayMap() {
   const palette = ['#e89a9a', '#e6d8c8', '#9fc0e8', '#d9d2c5', '#c9b8e8'];
   const textures = palette.map(c => makeBuildingTexture(c, 0.3, 'blue'));
 
+  const buildings = [];
   for (let bx = -160; bx <= 120; bx += 40) {
     for (let bz = -160; bz <= 120; bz += 40) {
       const cx = bx + 20, cz = bz + 20;
@@ -1695,17 +1731,11 @@ function buildRailwayMap() {
       const w = 13 + rng() * 6;
       const d = 12 + rng() * 5;
       const h = 14 + rng() * 30;
-      const mat = new THREE.MeshStandardMaterial({
-        map: textures[Math.floor(rng() * textures.length)],
-        roughness: 0.75,
-        metalness: 0.06
-      });
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      b.position.set(cx, h / 2, cz);
-      b.castShadow = true; b.receiveShadow = true;
-      worldGroup.add(b);
+      const textureIndex = Math.floor(rng() * textures.length);
+      buildings.push({ x: cx, z: cz, w, d, h, textureIndex });
     }
   }
+  addInstancedBuildingBatches(buildings, textures, { roughness: 0.75, metalness: 0.06 });
 
   // Tiang listrik + kabel
   const wireMat = new THREE.LineBasicMaterial({ color: 0x1a1d22 });
@@ -1732,6 +1762,7 @@ function buildDowntownMap() {
   const palette = ['#2b3240', '#3a4252', '#1f2633', '#453a4f', '#283847'];
   const textures = palette.map(c => makeBuildingTexture(c, 0.55, 'blue'));
 
+  const buildings = [];
   for (let bx = -180; bx <= 140; bx += 36) {
     for (let bz = -180; bz <= 140; bz += 36) {
       const cx = bx + 18, cz = bz + 18;
@@ -1741,19 +1772,10 @@ function buildDowntownMap() {
       const w = 12 + rng() * 8;
       const d = 12 + rng() * 8;
       const h = 25 + rng() * 55;
-      const mat = new THREE.MeshStandardMaterial({
-        map: textures[Math.floor(rng() * textures.length)],
-        roughness: 0.65,
-        metalness: 0.15,
-        emissive: 0x0a1424,
-        emissiveIntensity: 0.5
-      });
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      b.position.set(cx, h / 2, cz);
-      b.castShadow = true; b.receiveShadow = true;
-      worldGroup.add(b);
+      const textureIndex = Math.floor(rng() * textures.length);
+      buildings.push({ x: cx, z: cz, w, d, h, textureIndex });
 
-      // Neon sign
+      // Neon sign tetap memakai geometri individual untuk variasi ukuran dan posisi.
       if (rng() < 0.35) {
         const neonColor = rng() < 0.5 ? 0x00e5ff : 0xff3b7a;
         const neon = new THREE.Mesh(
@@ -1765,6 +1787,12 @@ function buildDowntownMap() {
       }
     }
   }
+  addInstancedBuildingBatches(buildings, textures, {
+    roughness: 0.65,
+    metalness: 0.15,
+    emissive: 0x0a1424,
+    emissiveIntensity: 0.5
+  });
 }
 
 // ================= RAGDOLL =================
