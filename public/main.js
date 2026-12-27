@@ -1737,18 +1737,48 @@ function buildRailwayMap() {
   }
   addInstancedBuildingBatches(buildings, textures, { roughness: 0.75, metalness: 0.06 });
 
-  // Tiang listrik + kabel
-  const wireMat = new THREE.LineBasicMaterial({ color: 0x1a1d22 });
+  // Tiang listrik statis digabung dalam satu batch.
+  const poleGeometry = new THREE.CylinderGeometry(0.12, 0.16, 8.5, 6);
+  const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.8 });
+  const poles = new THREE.InstancedMesh(poleGeometry, poleMaterial, 14);
+  const poleTransform = new THREE.Object3D();
+  let poleIndex = 0;
   for (let z = -120; z <= 120; z += 40) {
     [-7.5, 7.5].forEach(x => {
-      const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.12, 0.16, 8.5, 6),
-        new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.8 })
-      );
-      pole.position.set(x, 4.25, z);
-      worldGroup.add(pole);
+      poleTransform.position.set(x, 4.25, z);
+      poleTransform.rotation.set(0, 0, 0);
+      poleTransform.scale.set(1, 1, 1);
+      poleTransform.updateMatrix();
+      poles.setMatrixAt(poleIndex++, poleTransform.matrix);
     });
   }
+  poles.count = poleIndex;
+  poles.instanceMatrix.needsUpdate = true;
+  worldGroup.add(poles);
+}
+
+function addInstancedNeonSigns(signs) {
+  if (!signs.length) return;
+  const colors = [0x00e5ff, 0xff3b7a];
+  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  const transform = new THREE.Object3D();
+
+  colors.forEach(color => {
+    const items = signs.filter(sign => sign.color === color);
+    if (!items.length) return;
+    const material = new THREE.MeshBasicMaterial({ color });
+    const batch = new THREE.InstancedMesh(geometry, material, items.length);
+    items.forEach((sign, index) => {
+      transform.position.set(sign.x, sign.y, sign.z);
+      transform.rotation.set(0, 0, 0);
+      transform.scale.set(sign.w, 0.6, 0.3);
+      transform.updateMatrix();
+      batch.setMatrixAt(index, transform.matrix);
+    });
+    batch.count = items.length;
+    batch.instanceMatrix.needsUpdate = true;
+    worldGroup.add(batch);
+  });
 }
 
 function buildDowntownMap() {
@@ -1763,6 +1793,7 @@ function buildDowntownMap() {
   const textures = palette.map(c => makeBuildingTexture(c, 0.55, 'blue'));
 
   const buildings = [];
+  const neonSigns = [];
   for (let bx = -180; bx <= 140; bx += 36) {
     for (let bz = -180; bz <= 140; bz += 36) {
       const cx = bx + 18, cz = bz + 18;
@@ -1775,15 +1806,15 @@ function buildDowntownMap() {
       const textureIndex = Math.floor(rng() * textures.length);
       buildings.push({ x: cx, z: cz, w, d, h, textureIndex });
 
-      // Neon sign tetap memakai geometri individual untuk variasi ukuran dan posisi.
       if (rng() < 0.35) {
         const neonColor = rng() < 0.5 ? 0x00e5ff : 0xff3b7a;
-        const neon = new THREE.Mesh(
-          new THREE.BoxGeometry(w * 0.7, 0.6, 0.3),
-          new THREE.MeshBasicMaterial({ color: neonColor })
-        );
-        neon.position.set(cx, 5 + rng() * 8, cz + d / 2 + 0.2);
-        worldGroup.add(neon);
+        neonSigns.push({
+          color: neonColor,
+          x: cx,
+          y: 5 + rng() * 8,
+          z: cz + d / 2 + 0.2,
+          w: w * 0.7
+        });
       }
     }
   }
@@ -1793,6 +1824,7 @@ function buildDowntownMap() {
     emissive: 0x0a1424,
     emissiveIntensity: 0.5
   });
+  addInstancedNeonSigns(neonSigns);
 }
 
 // ================= RAGDOLL =================
