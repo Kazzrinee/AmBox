@@ -1298,9 +1298,62 @@ function makeBuildingTexture(baseColor, litRatio = 0.35, windowHue = 'blue') {
   return tex;
 }
 
+function disposeWorldObjectResources(root) {
+  if (!root) return;
+
+  const disposedGeometries = new Set();
+  const disposedMaterials = new Set();
+  const disposedTextures = new Set();
+  const protectedMaterials = new Set(Object.values(shared).filter(value => value?.isMaterial));
+  const protectedTextures = new Set();
+
+  const collectTextures = (value, output, seen = new Set()) => {
+    if (!value || typeof value !== 'object' || seen.has(value)) return;
+    seen.add(value);
+    if (value.isTexture) {
+      output.add(value);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) collectTextures(item, output, seen);
+      return;
+    }
+    for (const nested of Object.values(value)) collectTextures(nested, output, seen);
+  };
+
+  for (const material of protectedMaterials) collectTextures(material, protectedTextures);
+
+  root.traverse(object => {
+    if (object.geometry && !disposedGeometries.has(object.geometry)) {
+      disposedGeometries.add(object.geometry);
+      object.geometry.dispose();
+    }
+
+    const materials = Array.isArray(object.material)
+      ? object.material
+      : object.material ? [object.material] : [];
+
+    for (const material of materials) {
+      if (!material || protectedMaterials.has(material) || disposedMaterials.has(material)) continue;
+      disposedMaterials.add(material);
+      const textures = new Set();
+      collectTextures(material, textures);
+      for (const texture of textures) {
+        if (!protectedTextures.has(texture) && !disposedTextures.has(texture)) {
+          disposedTextures.add(texture);
+          texture.dispose();
+        }
+      }
+      material.dispose();
+    }
+  });
+}
+
 function buildWorld() {
-  while (worldGroup.children.length) {
-    worldGroup.remove(worldGroup.children[0]);
+  if (!worldGroup) return;
+  for (const child of [...worldGroup.children]) {
+    disposeWorldObjectResources(child);
+    worldGroup.remove(child);
   }
   rng = mulberry32(Number(worldConfig.seed) || 1337);
 
