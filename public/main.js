@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // ================= KONFIGURASI BACKEND =================
 // Ganti dengan URL Railway setelah deploy server:
 // const BACKEND_URL = 'https://ambox-server.up.railway.app';
-const BACKEND_URL = 'http://localhost:3000';
+const BACKEND_URL = 'ambox-production.up.railway.app';
 
 const $ = (id) => document.getElementById(id);
 
