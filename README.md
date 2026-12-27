@@ -47,3 +47,8 @@ Endpoint pemeriksaan:
 
 ## Cloudflare Workers
 Static frontend assets are served from `public/` using Wrangler. The production Worker name is `ambox`; its canonical URL is listed above.
+
+
+## AmBox 2.0 roadmap
+
+Product direction is **Hybrid** (open-world + FPS + driving), with all systems developed in phases for **desktop and mobile**. See [docs/AMBOX_2_ROADMAP.md](docs/AMBOX_2_ROADMAP.md) for the audited baseline, delivery phases, acceptance criteria and technical guardrails. Repository validation runs through GitHub Actions.

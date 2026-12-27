@@ -1,0 +1,75 @@
+name: AmBox validation
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+      - "fix/**"
+      - "docs/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Syntax and backend smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check frontend module syntax
+        run: |
+          cp public/main.js /tmp/ambox-main.mjs
+          node --check /tmp/ambox-main.mjs
+
+      - name: Check backend syntax and package metadata
+        run: |
+          node --check server/server.js
+          node -e "JSON.parse(require('fs').readFileSync('server/package.json','utf8')); console.log('package metadata valid')"
+
+      - name: Install backend dependencies
+        run: npm install --prefix server --no-audit --no-fund
+
+      - name: Backend health smoke test
+        env:
+          PORT: 8080
+          AMBOX_DATA_DIR: ${{ runner.temp }}/ambox-data
+          NODE_ENV: test
+        run: |
+          mkdir -p "$AMBOX_DATA_DIR"
+          node server/server.js > "$RUNNER_TEMP/ambox-server.log" 2>&1 &
+          SERVER_PID=$!
+          cleanup() {
+            kill "$SERVER_PID" 2>/dev/null || true
+            wait "$SERVER_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8080/health >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/ambox-server.log"
+            exit 1
+          fi
+
+          curl --fail --show-error http://127.0.0.1:8080/health
+          curl --fail --show-error http://127.0.0.1:8080/health/ready
