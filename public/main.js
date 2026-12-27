@@ -3939,9 +3939,10 @@ function setGamePaused(paused) {
       pauseOverlay.setAttribute('role', 'dialog');
       pauseOverlay.setAttribute('aria-modal', 'true');
       pauseOverlay.setAttribute('aria-labelledby', 'ambox-pause-title');
-      pauseOverlay.innerHTML = '<div class="pause-card"><h2 id="ambox-pause-title">Game dijeda</h2><p>Permainan sedang dijeda.</p><button type="button" id="ambox-resume">Lanjutkan</button><button type="button" id="ambox-menu">Kembali ke Menu</button></div>';
+      pauseOverlay.innerHTML = '<div class="pause-card"><h2 id="ambox-pause-title">Game dijeda</h2><p>Permainan sedang dijeda.</p><button type="button" id="ambox-resume">Lanjutkan</button><button type="button" id="ambox-settings">Pengaturan</button><button type="button" id="ambox-menu">Kembali ke Menu</button></div>';
       document.body.appendChild(pauseOverlay);
       pauseOverlay.querySelector('#ambox-resume').addEventListener('click', () => setGamePaused(false));
+      pauseOverlay.querySelector('#ambox-settings').addEventListener('click', openSettings);
       pauseOverlay.querySelector('#ambox-menu').addEventListener('click', () => window.location.reload());
     }
     pauseOverlay.hidden = false;
