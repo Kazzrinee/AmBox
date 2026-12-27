@@ -1737,18 +1737,24 @@ function buildRailwayMap() {
   }
   addInstancedBuildingBatches(buildings, textures, { roughness: 0.75, metalness: 0.06 });
 
-  // Tiang listrik + kabel
-  const wireMat = new THREE.LineBasicMaterial({ color: 0x1a1d22 });
+  // Tiang listrik statis digabung dalam satu batch.
+  const poleGeometry = new THREE.CylinderGeometry(0.12, 0.16, 8.5, 6);
+  const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.8 });
+  const poles = new THREE.InstancedMesh(poleGeometry, poleMaterial, 14);
+  const poleTransform = new THREE.Object3D();
+  let poleIndex = 0;
   for (let z = -120; z <= 120; z += 40) {
     [-7.5, 7.5].forEach(x => {
-      const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.12, 0.16, 8.5, 6),
-        new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.8 })
-      );
-      pole.position.set(x, 4.25, z);
-      worldGroup.add(pole);
+      poleTransform.position.set(x, 4.25, z);
+      poleTransform.rotation.set(0, 0, 0);
+      poleTransform.scale.set(1, 1, 1);
+      poleTransform.updateMatrix();
+      poles.setMatrixAt(poleIndex++, poleTransform.matrix);
     });
   }
+  poles.count = poleIndex;
+  poles.instanceMatrix.needsUpdate = true;
+  worldGroup.add(poles);
 }
 
 function addInstancedNeonSigns(signs) {
