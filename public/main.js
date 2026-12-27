@@ -113,7 +113,10 @@ function closeSettings() {
 }
 function updateSetting(key, value) {
   gameSettings[key] = value;
-  if (key === 'quality') hasExplicitQualitySetting = true;
+  if (key === 'quality') {
+    hasExplicitQualitySetting = true;
+    mobileResolutionScale = null;
+  }
   saveGameSettings();
   applyGameSettings();
   syncSettingsUI();
@@ -3595,7 +3598,7 @@ function initThree() {
 
   renderer = new THREE.WebGLRenderer({
     antialias: !isTouchDevice,
-    powerPreference: isTouchDevice ? 'low-power' : 'high-performance',
+    powerPreference: 'high-performance',
     precision: isTouchDevice ? 'mediump' : 'highp'
   });
   renderer.setSize(innerWidth, innerHeight);
