@@ -34,11 +34,29 @@ const io = new Server(httpServer, {
 function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
   const hash = scryptSync(String(password), salt, 64).toString('hex');
-  return `scrypt${salt}${hash}`;
+  return 'scrypt:' + salt + ':' + hash;
 }
 function verifyPassword(password, stored) {
   if (typeof stored !== 'string') return false;
-  if (!stored.startsWith('scrypt
+  if (!stored.startsWith('scrypt:')) return stored === String(password);
+  const parts = stored.split(':');
+  const salt = parts[1];
+  const expected = parts[2];
+  if (!salt || !expected) return false;
+  const actual = scryptSync(String(password), salt, 64);
+  const expectedBuffer = Buffer.from(expected, 'hex');
+  return actual.length === expectedBuffer.length && timingSafeEqual(actual, expectedBuffer);
+}
+function publicProfile(profile) {
+  if (!profile) return null;
+  const { password, passwordHash, ...safe } = profile;
+  return safe;
+}
+function writeJsonAtomic(file, value) {
+  const temp = file + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600 });
+  fs.renameSync(temp, file);
+}
 
 // ================= DEFAULT SEED DATA =================
 const DEFAULT_WORLDS = {
@@ -293,7 +311,7 @@ io.on('connection', (socket) => {
     let profile = profiles[key];
     if (profile) {
       if (!verifyPassword(pass, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Password salah');
-      if (!String(profile.password || '').startsWith('scrypt$')) profile.password = hashPassword(pass);
+      if (!String(profile.password || '').startsWith('scrypt:')) profile.password = hashPassword(pass);
       delete profile.passwordHash;
     } else {
       const ucode = String(code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
@@ -339,7 +357,7 @@ io.on('connection', (socket) => {
     const key = String(username || '').trim().toLowerCase();
     const profile = profiles[key];
     if (!profile || !verifyPassword(password, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Akun atau password salah');
-    if (!String(profile.password || '').startsWith('scrypt$')) profile.password = hashPassword(password);
+    if (!String(profile.password || '').startsWith('scrypt:')) profile.password = hashPassword(password);
     delete profile.passwordHash;
     attachProfile(key, profile);
     saveProfiles();
