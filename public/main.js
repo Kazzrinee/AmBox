@@ -2247,12 +2247,17 @@ function spawnNPCs() {
       dir: rng() < 0.5 ? 1 : -1,
       moveAxis: rng() < 0.5 ? 'z' : 'x',
       home: rig.root.position.clone(),
-      range: 35 + rng() * 40
+      range: 35 + rng() * 40,
+      animationAccumulator: 0
     });
   }
 }
 
 function updateNPCs(dt) {
+  const cameraX = camera.position.x;
+  const cameraZ = camera.position.z;
+  const distantAnimationDistanceSq = 55 * 55;
+
   for (const n of npcs) {
     if (!n.alive) continue;
     const pos = n.rig.root.position;
@@ -2265,7 +2270,21 @@ function updateNPCs(dt) {
       if (Math.abs(pos.x - n.home.x) > n.range) n.dir *= -1;
       n.rig.root.rotation.y = n.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
     }
-    animateRigWalk(n.rig, dt, n.speed, false);
+
+    // Keep distant NPC movement continuous, but evaluate their detailed rig
+    // animation at 10 Hz to reduce per-frame math for characters far from view.
+    const dx = pos.x - cameraX;
+    const dz = pos.z - cameraZ;
+    if (dx * dx + dz * dz > distantAnimationDistanceSq) {
+      n.animationAccumulator += dt;
+      if (n.animationAccumulator < 0.1) continue;
+      const animationDt = n.animationAccumulator;
+      n.animationAccumulator = 0;
+      animateRigWalk(n.rig, animationDt, n.speed, false);
+    } else {
+      n.animationAccumulator = 0;
+      animateRigWalk(n.rig, dt, n.speed, false);
+    }
   }
 }
 
