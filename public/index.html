@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Ambox — Open World</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <title>Ambox v6 — Open World</title>
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <div id="menu">
@@ -50,17 +50,29 @@
         </g>
       </svg>
     </div>
-    <p class="tagline">OPEN-WORLD FPS • CHARACTERS • STORYLINE • CUSTOM SERVERS</p>
+    <p class="tagline">OPEN-WORLD FPS • 3D CARS • ANIME CITIES • RAGDOLL • MULTIPLAYER</p>
 
     <div class="menu-tabs">
       <button class="tab-btn active" data-tab="play">🎮 Play</button>
       <button class="tab-btn" data-tab="character">👤 Karakter</button>
-      <button class="tab-btn" data-tab="worlds">🌍 Dunia</button>
+      <button class="tab-btn" data-tab="cars">🚗 Mobil</button>
+      <button class="tab-btn" data-tab="worlds">🏙️ Map & Dunia</button>
       <button class="tab-btn" data-tab="servers">🌐 Server</button>
       <button class="tab-btn" data-tab="profile">💼 Profil</button>
     </div>
 
-    <!-- ===== TAB PLAY ===== -->
+    <!-- PREVIEW 3D 360 -->
+    <div class="card" id="preview-card">
+      <div class="row" style="justify-content:space-between;">
+        <h3 id="preview-label">Preview 3D — Geser untuk Putar 360°</h3>
+        <button id="btn-toggle-rotate" class="btn-sm alt">⏸ Auto-Rotate</button>
+      </div>
+      <div class="preview-stage">
+        <canvas id="preview-canvas"></canvas>
+      </div>
+    </div>
+
+    <!-- TAB PLAY -->
     <div class="tab-content" id="tab-play">
       <div class="card">
         <h3>🎯 Mode Permainan</h3>
@@ -68,34 +80,45 @@
           <button class="mode-card active" data-mode="free">
             <div class="mode-icon">🕹️</div>
             <h4>Free Mode</h4>
-            <p>Jelajahi dunia bebas, misi ringan</p>
+            <p>Jelajahi bebas + misi ringan</p>
           </button>
           <button class="mode-card" data-mode="storyline">
             <div class="mode-icon">📖</div>
             <h4>Storyline</h4>
-            <p>Cerita berseri & karakter utama</p>
+            <p>Cerita berseri + dialog</p>
           </button>
           <button class="mode-card" data-mode="sandbox">
             <div class="mode-icon">🧪</div>
             <h4>Sandbox</h4>
-            <p>Semua terbuka, tanpa batasan</p>
+            <p>Semua akses terbuka, bebas</p>
           </button>
         </div>
-        <div id="mode-desc" class="mode-desc">Mode Free: Main bebas, 3 misi ringan, semua fitur tersedia.</div>
+        <div id="mode-desc" class="mode-desc">Mode Free: Main bebas, misi ringan, semua fitur tersedia.</div>
       </div>
 
       <div class="play-buttons">
         <button id="btn-solo" class="btn-solo">🎮 Main Offline</button>
-        <button id="btn-global-online" class="btn-main">🌐 Main Online (Global)</button>
+        <button id="btn-global-online" class="btn-main">🌐 Main Online Global</button>
       </div>
       <p id="menu-status"></p>
     </div>
 
-    <!-- ===== TAB CHARACTER ===== -->
+    <!-- TAB CHARACTER -->
     <div class="tab-content hidden" id="tab-character">
       <div class="card">
-        <h3>👤 Pilih Karakter</h3>
+        <h3>👤 Pilih Karakter & Role</h3>
         <div class="chars-grid" id="chars-grid">
+          <button class="char-card active" data-char="jett">
+            <div class="char-avatar" style="background:linear-gradient(135deg,#1a2a3a,#00b4db)">⚔️</div>
+            <h4>Jett</h4>
+            <p class="char-desc">Wind Assassin (Referensi Foto 6)</p>
+            <ul class="char-stats">
+              <li>❤️ HP: 100</li>
+              <li>👟 Speed: 1.25x</li>
+              <li>🔫 Dmg: 1.10x</li>
+            </ul>
+            <div class="ability-line">✨ <b>Blade Storm</b> — Dash cepat + tebasan angin 360° (CD 10s)</div>
+          </button>
           <button class="char-card" data-char="ghost">
             <div class="char-avatar" style="background:linear-gradient(135deg,#2a3a4d,#101820)">👻</div>
             <h4>Ghost</h4>
@@ -105,7 +128,7 @@
               <li>👟 Speed: 1.0x</li>
               <li>🔫 Dmg: 1.15x</li>
             </ul>
-            <div class="ability-line">✨ <b>Silent Step</b> — tak terlihat NPC 3.5s (CD 12s)</div>
+            <div class="ability-line">✨ <b>Silent Step</b> — Tak terdeteksi NPC selama 4s (CD 12s)</div>
           </button>
           <button class="char-card" data-char="tank">
             <div class="char-avatar" style="background:linear-gradient(135deg,#4a3a2a,#1a1008)">🛡️</div>
@@ -116,7 +139,7 @@
               <li>👟 Speed: 0.85x</li>
               <li>🔫 Dmg: 1.0x</li>
             </ul>
-            <div class="ability-line">✨ <b>Iron Skin</b> — kurangi damage 70% (CD 15s)</div>
+            <div class="ability-line">✨ <b>Iron Skin</b> — Kurangi damage 70% selama 5s (CD 15s)</div>
           </button>
           <button class="char-card" data-char="runner">
             <div class="char-avatar" style="background:linear-gradient(135deg,#2a4d3a,#0f1f14)">⚡</div>
@@ -127,7 +150,7 @@
               <li>👟 Speed: 1.35x</li>
               <li>🔫 Dmg: 0.9x</li>
             </ul>
-            <div class="ability-line">✨ <b>Sprint</b> — kecepatan 2.5x selama 0.8s (CD 8s)</div>
+            <div class="ability-line">✨ <b>Sprint</b> — Kecepatan 2.5x selama 1s (CD 8s)</div>
           </button>
           <button class="char-card" data-char="medic">
             <div class="char-avatar" style="background:linear-gradient(135deg,#dddddd,#667788)">⚕️</div>
@@ -141,26 +164,90 @@
             <div class="ability-line">✨ <b>Self Heal</b> — +40 HP instan (CD 20s)</div>
           </button>
         </div>
-        <p class="selected-info">Terpilih: <b id="selected-char-name">Ghost</b></p>
+        <p class="selected-info">Terpilih: <b id="selected-char-name">Jett</b></p>
       </div>
     </div>
 
-    <!-- ===== TAB WORLDS ===== -->
+    <!-- TAB CARS -->
+    <div class="tab-content hidden" id="tab-cars">
+      <div class="card">
+        <h3>🚗 Pilih Mobil 3D (Referensi Foto 1–3)</h3>
+        <div class="cars-grid" id="cars-grid">
+          <button class="car-card active" data-car="e30">
+            <div class="car-preview e30">🏁</div>
+            <h4>E30 Classic Coupe (Putih)</h4>
+            <p>Kotak klasik 80-an, lampu 4 bulat, spoiler belakang.</p>
+          </button>
+          <button class="car-card" data-car="supra">
+            <div class="car-preview supra">💨</div>
+            <h4>Supra JDM (Putih)</h4>
+            <p>Body melengkung, sayap besar, side vent.</p>
+          </button>
+          <button class="car-card" data-car="hellcat">
+            <div class="car-preview hellcat">🔥</div>
+            <h4>Hellcat Muscle (Hitam)</h4>
+            <p>Lebar & ganas, hood scoop, kaliper merah.</p>
+          </button>
+        </div>
+        <div class="row" style="margin-top:6px;">
+          <label style="flex:1;">Warna Mobil
+            <select id="car-color-select">
+              <option value="white">Putih (Standar)</option>
+              <option value="black">Hitam</option>
+              <option value="red">Merah</option>
+              <option value="cyan">Cyan</option>
+            </select>
+          </label>
+        </div>
+        <p class="selected-info">Terpilih: <b id="selected-car-name">E30 Classic Coupe</b></p>
+      </div>
+    </div>
+
+    <!-- TAB WORLDS -->
     <div class="tab-content hidden" id="tab-worlds">
       <div class="card">
-        <h3>🌍 Buat Dunia Baru (Tersimpan di Server)</h3>
+        <h3>🏙️ Pilih Map Kota 3D (Referensi Foto 4–5)</h3>
+        <div class="maps-grid" id="maps-grid">
+          <button class="map-card active" data-map="hillside">
+            <div class="map-preview hillside">⛰️</div>
+            <h4>Hillside Anime Town</h4>
+            <p>Kota bukit bertingkat, tangga merah, langit biru awan besar.</p>
+          </button>
+          <button class="map-card" data-map="railway">
+            <div class="map-preview railway">🚂</div>
+            <h4>Railway Suburb</h4>
+            <p>Perlintasan kereta, kabel listrik, apartemen pink/krem.</p>
+          </button>
+          <button class="map-card" data-map="downtown">
+            <div class="map-preview downtown">🌃</div>
+            <h4>Downtown Metro</h4>
+            <p>Gedung tinggi padat, lampu neon, jalanan kota malam.</p>
+          </button>
+        </div>
+        <p class="selected-info">Map Terpilih: <b id="selected-map-name">Hillside Anime Town</b></p>
+      </div>
+
+      <div class="card">
+        <h3>🌍 Buat Dunia Baru (Tersimpan Permanen di Server)</h3>
         <div class="row">
           <input id="w-name" placeholder="Nama Dunia" maxlength="24" value="Ambox World">
-          <input id="w-code" placeholder="Kode 6-char (opsional)" maxlength="6" style="width:140px;text-transform:uppercase">
+          <input id="w-code" placeholder="Kode 6-char" maxlength="6" style="width:130px;text-transform:uppercase">
         </div>
         <div class="grid-2">
           <label>Seed Dunia <input id="w-seed" type="number" value="1337"></label>
           <label>Tema Langit
             <select id="w-theme">
-              <option value="sunset">Sunset (Logo)</option>
               <option value="day">Siang Cerah</option>
+              <option value="sunset">Sunset (Logo)</option>
               <option value="night">Malam Kota</option>
               <option value="storm">Badai Ungu</option>
+            </select>
+          </label>
+          <label>Map Default
+            <select id="w-map">
+              <option value="hillside">Hillside Anime Town</option>
+              <option value="railway">Railway Suburb</option>
+              <option value="downtown">Downtown Metro</option>
             </select>
           </label>
           <label>Kepadatan Kota
@@ -170,8 +257,8 @@
               <option value="0.6">Pedesaan</option>
             </select>
           </label>
-          <label>Gravitasi (5-25) <input id="w-grav" type="number" value="22" min="5" max="25"></label>
-          <label>Mode
+          <label>Gravitasi (5–25) <input id="w-grav" type="number" value="22" min="5" max="25"></label>
+          <label>Mode Dunia
             <select id="w-mode">
               <option value="free">Free Mode</option>
               <option value="storyline">Storyline</option>
@@ -195,33 +282,32 @@
       </div>
 
       <div class="card">
-        <h3>📁 Daftar Dunia Tersimpan</h3>
-        <div id="worlds-list" class="list-box">Belum ada dunia tersimpan.</div>
+        <h3>📁 Dunia Tersimpan</h3>
+        <div id="worlds-list" class="list-box">Memuat dunia...</div>
       </div>
     </div>
 
-    <!-- ===== TAB SERVERS ===== -->
+    <!-- TAB SERVERS -->
     <div class="tab-content hidden" id="tab-servers">
       <div class="card">
-        <h3>🌐 Server Aktif</h3>
-        <p class="hint-text">Klik server untuk masuk dengan kode 6 karakter.</p>
+        <h3>🌐 Server Aktif (Klik untuk Masuk)</h3>
+        <p class="hint-text">Setiap server punya kode 6 karakter. Klik server lalu masukkan kode untuk bergabung.</p>
         <div id="servers-list" class="list-box">Memuat server...</div>
       </div>
       <div class="card">
-        <h3>🔑 Gabung dengan Kode</h3>
+        <h3>🔑 Gabung via Kode Server</h3>
         <div class="row">
-          <input id="inp-join-code" placeholder="KODE 6 KARAKTER" maxlength="6"
-                 style="flex:1;text-transform:uppercase;letter-spacing:3px;text-align:center;font-size:16px;font-weight:800">
+          <input id="inp-join-code" placeholder="KODE6X" maxlength="6" class="code-input-big" style="flex:1">
           <button id="btn-join-room" class="btn-sm">Gabung</button>
         </div>
-        <p class="hint-text">Kode server dibagikan host ke kamu (contoh: `A7K2M9`).</p>
+        <p class="hint-text">Minta 6 karakter kode dari teman/host kamu (contoh: `A7K2M9`).</p>
       </div>
     </div>
 
-    <!-- ===== TAB PROFILE ===== -->
+    <!-- TAB PROFILE -->
     <div class="tab-content hidden" id="tab-profile">
       <div class="card">
-        <h3>👤 Akun</h3>
+        <h3>👤 Akun & Simpan Proyek</h3>
         <div id="account-box">
           <input id="inp-user" placeholder="Username (min 3, maks 14)" maxlength="14">
           <input id="inp-pass" type="password" placeholder="Password / PIN (min 3)">
@@ -248,7 +334,7 @@
       </div>
 
       <div class="card">
-        <h3>🤝 Teman (Kode Singkat)</h3>
+        <h3>🤝 Teman (Kode Singkat AMB-XXXX)</h3>
         <div class="row">
           <input id="inp-friend-code" placeholder="AMB-XXXX" maxlength="10" style="flex:1">
           <button id="btn-add-friend" class="btn-sm">Tambah</button>
@@ -258,15 +344,15 @@
     </div>
   </div>
 
-  <!-- ===== HUD IN-GAME ===== -->
+  <!-- HUD IN-GAME -->
   <div id="hud" class="hidden">
     <div id="hud-left">
-      <div id="money">$0</div>
+      <div id="money">$500</div>
       <div id="hp-bar"><div id="hp-fill"></div><span id="hp-text">HP 100/100</span></div>
       <div id="ammo">🔫 15 / 120</div>
       <div id="wanted">⭐ 0</div>
       <div id="weapon-name">Pistol</div>
-      <div id="character-badge">👻 Ghost</div>
+      <div id="character-badge">⚔️ Jett</div>
       <div id="ability-badge">✨ Siap</div>
     </div>
     <div id="hud-room-info"></div>
@@ -338,6 +424,6 @@
     }
   }
   </script>
-  <script type="module" src="./main.js?v=5"></script>
+  <script type="module" src="./main.js?v=6"></script>
 </body>
 </html>
