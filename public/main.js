@@ -365,6 +365,8 @@ let mode = 'local';
 let currentRoomInfo = null;
 let gameStarted = false;
 let gameLoopRunning = false;
+let animationFrameId = 0;
+let pauseOverlay = null;
 
 let worldConfig = {
   code: 'GLOBAL',
@@ -3646,12 +3648,11 @@ function initThree() {
 
 // ================= ANIMATE =================
 function animate() {
-  if (!gameLoopRunning) {
-    requestAnimationFrame(animate);
-    const dt = Math.min(clock ? clock.getDelta() : 0.016, 0.05);
-    return;
-  }
-  requestAnimationFrame(animate);
+  if (!gameLoopRunning || animationFrameId) return;
+  const frame = () => {
+    animationFrameId = 0;
+    if (!gameLoopRunning) return;
+    animationFrameId = requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.033);
 
   if (inVehicle) updateVehicle(dt);
@@ -3671,6 +3672,33 @@ function animate() {
   updateHUD();
 
   renderAdvancedGraphics(dt, camera, renderer, scene);
+  };
+  animationFrameId = requestAnimationFrame(frame);
+}
+
+function setGamePaused(paused) {
+  if (!gameStarted) return;
+  gameLoopRunning = !paused;
+  if (paused) {
+    if (animationFrameId) cancelAnimationFrame(animationFrameId);
+    animationFrameId = 0;
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    if (!pauseOverlay) {
+      pauseOverlay = document.createElement('section');
+      pauseOverlay.id = 'ambox-pause-overlay';
+      pauseOverlay.setAttribute('role', 'dialog');
+      pauseOverlay.setAttribute('aria-modal', 'true');
+      pauseOverlay.setAttribute('aria-labelledby', 'ambox-pause-title');
+      pauseOverlay.innerHTML = '<div class="pause-card"><h2 id="ambox-pause-title">Game dijeda</h2><p>Permainan sedang dijeda.</p><button type="button" id="ambox-resume">Lanjutkan</button><button type="button" id="ambox-menu">Kembali ke Menu</button></div>';
+      document.body.appendChild(pauseOverlay);
+      pauseOverlay.querySelector('#ambox-resume').addEventListener('click', () => setGamePaused(false));
+      pauseOverlay.querySelector('#ambox-menu').addEventListener('click', () => window.location.reload());
+    }
+    pauseOverlay.hidden = false;
+  } else {
+    if (pauseOverlay) pauseOverlay.hidden = true;
+    animate();
+  }
 }
 
 // ================= START GAME =================
@@ -3701,6 +3729,7 @@ function startGame(selectedMode) {
     pitch = -0.05;
 
     gameLoopRunning = true;
+    animate();
   } else {
     applyTheme(worldConfig.theme);
     buildWorld();
@@ -3751,7 +3780,10 @@ function setupUI() {
   $('setting-crosshair')?.addEventListener('change', e => updateSetting('crosshair', e.target.checked));
   $('setting-volume')?.addEventListener('input', e => updateSetting('volume', clamp(Number(e.target.value), 0, 100)));
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !$('settings-modal')?.classList.contains('hidden')) closeSettings();
+    if (e.key !== 'Escape') return;
+    if (!$('settings-modal')?.classList.contains('hidden')) { closeSettings(); return; }
+    if (!$('shop-modal')?.classList.contains('hidden')) return;
+    if (gameStarted) setGamePaused(gameLoopRunning);
   });
   $('btn-reset-settings')?.addEventListener('click', () => {
     gameSettings = { ...DEFAULT_SETTINGS };
