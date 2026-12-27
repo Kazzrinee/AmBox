@@ -3321,12 +3321,11 @@ function updatePlayer(dt) {
     localRig.root.position.y + (adsActive ? 1.58 : 1.64) + bobY,
     localRig.root.position.z
   );
+  const bodycam = gameSettings.cameraStyle === 'bodycam';
   camera.rotation.order = 'YXZ';
   camera.rotation.y = yaw;
   camera.rotation.x = pitch;
   camera.rotation.z = gameSettings.cameraShake ? Math.sin(playerBob * 0.5) * (bodycam ? 0.009 : 0.004) : 0;
-
-  const bodycam = gameSettings.cameraStyle === 'bodycam';
   const baseFov = Number(gameSettings.fov) || 78;
   const targetFov = adsActive ? Math.max(48, baseFov - 22) : (sprint ? Math.min(100, baseFov + (bodycam ? 7 : 2)) : baseFov);
   if (Math.abs(camera.fov - targetFov) > 0.1) {
