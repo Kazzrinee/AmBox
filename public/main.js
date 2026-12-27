@@ -1751,6 +1751,30 @@ function buildRailwayMap() {
   }
 }
 
+function addInstancedNeonSigns(signs) {
+  if (!signs.length) return;
+  const colors = [0x00e5ff, 0xff3b7a];
+  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  const transform = new THREE.Object3D();
+
+  colors.forEach(color => {
+    const items = signs.filter(sign => sign.color === color);
+    if (!items.length) return;
+    const material = new THREE.MeshBasicMaterial({ color });
+    const batch = new THREE.InstancedMesh(geometry, material, items.length);
+    items.forEach((sign, index) => {
+      transform.position.set(sign.x, sign.y, sign.z);
+      transform.rotation.set(0, 0, 0);
+      transform.scale.set(sign.w, 0.6, 0.3);
+      transform.updateMatrix();
+      batch.setMatrixAt(index, transform.matrix);
+    });
+    batch.count = items.length;
+    batch.instanceMatrix.needsUpdate = true;
+    worldGroup.add(batch);
+  });
+}
+
 function buildDowntownMap() {
   // Metro kota padat (malam / neon)
   addRoadStrip(0, 0, 14, 400, 0x20232b);
@@ -1763,6 +1787,7 @@ function buildDowntownMap() {
   const textures = palette.map(c => makeBuildingTexture(c, 0.55, 'blue'));
 
   const buildings = [];
+  const neonSigns = [];
   for (let bx = -180; bx <= 140; bx += 36) {
     for (let bz = -180; bz <= 140; bz += 36) {
       const cx = bx + 18, cz = bz + 18;
@@ -1775,15 +1800,15 @@ function buildDowntownMap() {
       const textureIndex = Math.floor(rng() * textures.length);
       buildings.push({ x: cx, z: cz, w, d, h, textureIndex });
 
-      // Neon sign tetap memakai geometri individual untuk variasi ukuran dan posisi.
       if (rng() < 0.35) {
         const neonColor = rng() < 0.5 ? 0x00e5ff : 0xff3b7a;
-        const neon = new THREE.Mesh(
-          new THREE.BoxGeometry(w * 0.7, 0.6, 0.3),
-          new THREE.MeshBasicMaterial({ color: neonColor })
-        );
-        neon.position.set(cx, 5 + rng() * 8, cz + d / 2 + 0.2);
-        worldGroup.add(neon);
+        neonSigns.push({
+          color: neonColor,
+          x: cx,
+          y: 5 + rng() * 8,
+          z: cz + d / 2 + 0.2,
+          w: w * 0.7
+        });
       }
     }
   }
@@ -1793,6 +1818,7 @@ function buildDowntownMap() {
     emissive: 0x0a1424,
     emissiveIntensity: 0.5
   });
+  addInstancedNeonSigns(neonSigns);
 }
 
 // ================= RAGDOLL =================
