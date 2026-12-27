@@ -1566,7 +1566,10 @@ function addInstancedBuildingBatches(buildings, textures, materialOptions, inclu
   const transform = new THREE.Object3D();
 
   groups.forEach((items, index) => {
-    if (!items.length) return;
+    if (!items.length) {
+      textures[index]?.dispose();
+      return;
+    }
     const material = new THREE.MeshStandardMaterial({
       map: textures[index],
       ...materialOptions
