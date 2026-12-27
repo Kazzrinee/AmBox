@@ -512,8 +512,8 @@ io.on('connection', (socket) => {
     const finite = (v, min, max) => Number.isFinite(Number(v)) ? Math.max(min, Math.min(max, Number(v))) : 0;
     p.x = finite(data.x, -100000, 100000); p.y = finite(data.y, -10000, 10000); p.z = finite(data.z, -100000, 100000); p.yaw = finite(data.yaw, -Math.PI * 100, Math.PI * 100);
     p.inVehicle = !!data.inVehicle;
-    if (data.carModel) p.carModel = data.carModel;
-    if (p.roomCode) socket.to(p.roomCode).emit('playerMove', [socket.id, data]);
+    if (['e30', 'supra', 'hellcat'].includes(data.carModel)) p.carModel = data.carModel;
+    if (p.roomCode) socket.to(p.roomCode).emit('playerMove', [socket.id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, inVehicle: p.inVehicle, carModel: p.carModel }]);
   });
 
   socket.on('shoot', (data = {}) => {
