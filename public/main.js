@@ -936,51 +936,57 @@ function createRig(opts = {}) {
 }
 
 function animateRigWalk(rig, dt, speed, aiming = false) {
-  const moving = speed > 0.1;
-  if (moving) rig.phase += dt * (4 + speed * 1.15);
-  const swing = moving ? Math.sin(rig.phase) * Math.min(0.9, speed * 0.27) : 0;
+  const moving = speed > 0.12;
+  const blend = 1 - Math.exp(-dt * 12);
+  if (moving) rig.phase += dt * (4.5 + Math.min(speed, 14) * 0.9);
+  const stride = moving ? Math.min(0.82, speed * 0.075) : 0;
+  const swing = Math.sin(rig.phase) * stride;
+  const bob = moving ? Math.abs(Math.sin(rig.phase * 2)) * 0.045 : 0;
+  const idle = Math.sin(performance.now() * 0.0017 + rig.phase) * 0.012;
 
-  rig.legL.rotation.x = THREE.MathUtils.lerp(rig.legL.rotation.x, swing, 0.25);
-  rig.legR.rotation.x = THREE.MathUtils.lerp(rig.legR.rotation.x, -swing, 0.25);
+  rig.legL.rotation.x = THREE.MathUtils.lerp(rig.legL.rotation.x, swing, blend);
+  rig.legR.rotation.x = THREE.MathUtils.lerp(rig.legR.rotation.x, -swing, blend);
+  rig.legL.rotation.z = THREE.MathUtils.lerp(rig.legL.rotation.z, moving ? Math.max(0, -swing) * 0.12 : 0, blend);
+  rig.legR.rotation.z = THREE.MathUtils.lerp(rig.legR.rotation.z, moving ? Math.max(0, swing) * 0.12 : 0, blend);
 
   if (rig.character === 'jett' && !aiming) {
-    // Pose Jett khas (tangan kanan siap melempar blade)
-    rig.armL.rotation.x = THREE.MathUtils.lerp(rig.armL.rotation.x, -swing * 0.6, 0.25);
-    rig.armR.rotation.x = THREE.MathUtils.lerp(rig.armR.rotation.x, -0.85 + swing * 0.2, 0.25);
-    rig.armR.rotation.z = -0.25;
+    rig.armL.rotation.x = THREE.MathUtils.lerp(rig.armL.rotation.x, -swing * 0.6 + idle, blend);
+    rig.armR.rotation.x = THREE.MathUtils.lerp(rig.armR.rotation.x, -0.85 + swing * 0.2, blend);
+    rig.armR.rotation.z = THREE.MathUtils.lerp(rig.armR.rotation.z, -0.25, blend);
   } else if (aiming) {
-    rig.armL.rotation.x = THREE.MathUtils.lerp(rig.armL.rotation.x, -1.25, 0.25);
-    rig.armR.rotation.x = THREE.MathUtils.lerp(rig.armR.rotation.x, -1.25, 0.25);
-    rig.armL.rotation.z = 0.25;
-    rig.armR.rotation.z = -0.25;
+    rig.armL.rotation.x = THREE.MathUtils.lerp(rig.armL.rotation.x, -1.25, blend);
+    rig.armR.rotation.x = THREE.MathUtils.lerp(rig.armR.rotation.x, -1.25, blend);
+    rig.armL.rotation.z = THREE.MathUtils.lerp(rig.armL.rotation.z, 0.25, blend);
+    rig.armR.rotation.z = THREE.MathUtils.lerp(rig.armR.rotation.z, -0.25, blend);
   } else {
-    rig.armL.rotation.x = THREE.MathUtils.lerp(rig.armL.rotation.x, -swing * 0.75, 0.25);
-    rig.armR.rotation.x = THREE.MathUtils.lerp(rig.armR.rotation.x, swing * 0.75, 0.25);
-    rig.armL.rotation.z = 0;
-    rig.armR.rotation.z = 0;
+    rig.armL.rotation.x = THREE.MathUtils.lerp(rig.armL.rotation.x, -swing * 0.75 + idle, blend);
+    rig.armR.rotation.x = THREE.MathUtils.lerp(rig.armR.rotation.x, swing * 0.75 - idle, blend);
+    rig.armL.rotation.z = THREE.MathUtils.lerp(rig.armL.rotation.z, 0, blend);
+    rig.armR.rotation.z = THREE.MathUtils.lerp(rig.armR.rotation.z, 0, blend);
   }
 
-  rig.torso.position.y = 0.11 + (moving ? Math.abs(Math.sin(rig.phase * 2)) * 0.025 : 0);
-  rig.torso.rotation.y = moving ? Math.sin(rig.phase) * 0.06 : 0;
+  rig.torso.position.y = 0.11 + bob + (moving ? 0 : idle * 0.35);
+  rig.torso.rotation.y = THREE.MathUtils.lerp(rig.torso.rotation.y, moving ? Math.sin(rig.phase) * 0.045 : idle * 0.35, blend);
+  rig.torso.rotation.z = THREE.MathUtils.lerp(rig.torso.rotation.z, moving ? -Math.sin(rig.phase) * 0.035 : 0, blend);
+  rig.head.rotation.y = THREE.MathUtils.lerp(rig.head.rotation.y, Math.sin(performance.now() * 0.0007 + rig.phase) * 0.025, blend);
 
-  // Animasi pisau Jett mengorbit
-  if (rig.blades && rig.blades.length) {
-    const t = performance.now() * 0.004;
+  if (rig.blades?.length) {
+    const t = performance.now() * 0.003;
     rig.blades.forEach((b, i) => {
-      b.position.y = 1.05 + Math.sin(t + i * 2) * 0.18;
-      b.rotation.y = t * 2 + i;
-      b.position.x = 0.56 + Math.cos(t + i) * 0.12;
-      b.position.z = 0.08 - i * 0.2 + Math.sin(t + i) * 0.1;
+      b.position.y = 1.05 + Math.sin(t + i * 2) * 0.14;
+      b.rotation.y = t * 1.6 + i;
+      b.position.x = 0.56 + Math.cos(t + i) * 0.1;
+      b.position.z = 0.08 - i * 0.2 + Math.sin(t + i) * 0.08;
     });
   }
 
   if (rig.flinch > 0) {
     rig.flinch = Math.max(0, rig.flinch - dt * 4);
-    rig.torso.rotation.x = -rig.flinch * 0.25;
-    rig.head.rotation.x = rig.flinch * 0.3;
+    rig.torso.rotation.x = THREE.MathUtils.lerp(rig.torso.rotation.x, -rig.flinch * 0.25, blend);
+    rig.head.rotation.x = THREE.MathUtils.lerp(rig.head.rotation.x, rig.flinch * 0.3, blend);
   } else {
-    rig.torso.rotation.x *= 0.85;
-    rig.head.rotation.x *= 0.85;
+    rig.torso.rotation.x = THREE.MathUtils.lerp(rig.torso.rotation.x, 0, blend);
+    rig.head.rotation.x = THREE.MathUtils.lerp(rig.head.rotation.x, 0, blend);
   }
 }
 
@@ -1779,6 +1785,11 @@ function updateVehicle(dt) {
 
   const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(v.group.quaternion);
   v.group.position.addScaledVector(forward, v.speed * dt);
+  // Body roll and suspension react smoothly to steering and acceleration.
+  const bodyLean = -v.steer * Math.min(0.075, Math.abs(v.speed) / Math.max(1, v.maxSpeed) * 0.075);
+  v.group.rotation.z = THREE.MathUtils.damp(v.group.rotation.z, bodyLean, 5.5, dt);
+  v.suspensionPhase = (v.suspensionPhase || 0) + dt * (2.2 + Math.abs(v.speed) * 0.22);
+  v.group.position.y = Math.sin(v.suspensionPhase) * Math.min(0.018, Math.abs(v.speed) * 0.00055);
   v.group.position.x = clamp(v.group.position.x, -480, 480);
   v.group.position.z = clamp(v.group.position.z, -480, 480);
 
@@ -1797,7 +1808,7 @@ function updateVehicle(dt) {
   camera.rotation.x = pitch;
   camera.rotation.z = 0;
 
-  const targetFov = 75 + Math.min(10, Math.abs(v.speed) * 0.35);
+  const targetFov = 74 + Math.min(9, Math.abs(v.speed) * 0.3);
   camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
   camera.updateProjectionMatrix();
 
@@ -3371,6 +3382,8 @@ function updatePlayer(dt) {
   localRig.root.position.x = clamp(localRig.root.position.x, -490, 490);
   localRig.root.position.z = clamp(localRig.root.position.z, -490, 490);
 
+  const movementSpeed = mag * maxSpd;
+  animateRigWalk(localRig, dt, movementSpeed, adsActive);
   const bobY = Math.abs(Math.sin(playerBob)) * (isTouchDevice ? 0.035 : 0.045);
   camera.position.set(
     localRig.root.position.x,
@@ -3382,7 +3395,7 @@ function updatePlayer(dt) {
   camera.rotation.x = pitch;
   camera.rotation.z = Math.sin(playerBob * 0.5) * 0.004;
 
-  const targetFov = adsActive ? 55 : 75;
+  const targetFov = adsActive ? 54 : (sprint ? 78 : 74);
   if (Math.abs(camera.fov - targetFov) > 0.1) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 12);
     camera.updateProjectionMatrix();
@@ -3420,14 +3433,18 @@ function initThree() {
   rng = mulberry32(Number(worldConfig.seed) || 1337);
 
   scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x9aa9b6, 0.0018);
   camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.04, 1800);
   camera.rotation.order = 'YXZ';
 
   renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+  const qualityScale = isTouchDevice ? 1.25 : 1.75;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, qualityScale));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.info.autoReset = true;
+  renderer.setClearColor(0x9bb8d0, 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -3444,7 +3461,7 @@ function initThree() {
   sunLight = new THREE.DirectionalLight(0xfff2dd, 2.8);
   sunLight.position.set(70, 110, 50);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(isTouchDevice ? 1024 : 2048, isTouchDevice ? 1024 : 2048);
   sunLight.shadow.camera.left = -110;
   sunLight.shadow.camera.right = 110;
   sunLight.shadow.camera.top = 110;
@@ -3539,7 +3556,7 @@ function animate() {
     return;
   }
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const dt = Math.min(clock.getDelta(), 0.033);
 
   if (inVehicle) updateVehicle(dt);
   else { updatePlayer(dt); nearVehicle = findNearVehicle(); }
