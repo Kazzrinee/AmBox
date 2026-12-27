@@ -57,6 +57,12 @@ const DEFAULT_SETTINGS = {
   crosshair: true,
   volume: 70
 };
+let hasExplicitQualitySetting = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+    return !!saved && Object.prototype.hasOwnProperty.call(saved, 'quality');
+  } catch { return false; }
+})();
 let gameSettings = (() => {
   try {
     return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
@@ -106,6 +112,7 @@ function closeSettings() {
 }
 function updateSetting(key, value) {
   gameSettings[key] = value;
+  if (key === 'quality') hasExplicitQualitySetting = true;
   saveGameSettings();
   applyGameSettings();
   syncSettingsUI();
@@ -3591,7 +3598,7 @@ function initThree() {
   });
 
   window.addEventListener('keydown', e => {
-    if (!gameStarted) return;
+    if (!gameStarted || !gameLoopRunning) return;
     const k = e.key.toLowerCase();
     keys[k] = true;
     if (k === 'f') {
@@ -3614,7 +3621,7 @@ function initThree() {
 
   if (!isTouchDevice) {
     renderer.domElement.addEventListener('pointerdown', e => {
-      if (e.pointerType !== 'mouse') return;
+      if (e.pointerType !== 'mouse' || !gameStarted || !gameLoopRunning) return;
       if (document.pointerLockElement === renderer.domElement) {
         if (e.button === 0) mouseDown = true;
         if (e.button === 2) { adsActive = true; updateHUD(); }
@@ -3677,12 +3684,22 @@ function animate() {
 }
 
 function setGamePaused(paused) {
-  if (!gameStarted) return;
+  if (!gameStarted || gameLoopRunning === !paused) return;
   gameLoopRunning = !paused;
   if (paused) {
+    // Drop held inputs so a key/button pressed during pause cannot remain stuck.
+    keys = {};
+    mouseDown = false;
+    touchShoot = false;
+    adsActive = false;
+    joyVec.x = 0;
+    joyVec.y = 0;
+    const joystickKnob = $('joystick-knob');
+    if (joystickKnob) joystickKnob.style.transform = 'translate(-50%, -50%)';
     if (animationFrameId) cancelAnimationFrame(animationFrameId);
     animationFrameId = 0;
     if (document.pointerLockElement) document.exitPointerLock?.();
+    updateHUD();
     if (!pauseOverlay) {
       pauseOverlay = document.createElement('section');
       pauseOverlay.id = 'ambox-pause-overlay';
@@ -3704,6 +3721,12 @@ function setGamePaused(paused) {
 // ================= START GAME =================
 function startGame(selectedMode) {
   isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  // First-time touch players start on Low; an explicit saved/user choice always wins.
+  if (isTouchDevice && !hasExplicitQualitySetting) {
+    gameSettings.quality = 'low';
+    hasExplicitQualitySetting = true;
+    saveGameSettings();
+  }
   mode = selectedMode || 'local';
 
   $('menu')?.classList.add('hidden');
