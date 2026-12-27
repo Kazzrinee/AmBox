@@ -1517,6 +1517,45 @@ function addRoadLine(x, z, w, d, color = 0xf2f2f2) {
   worldGroup.add(l);
 }
 
+function addInstancedHillsideTrees(count) {
+  if (count <= 0) return;
+
+  const trunkGeometry = new THREE.CylinderGeometry(0.22, 0.34, 3, 6);
+  const leafGeometry = new THREE.SphereGeometry(1.9, 7, 6);
+  const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x5b3a1e, roughness: 0.9 });
+  const leafMaterial = new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.85 });
+  const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, count);
+  const leaves = new THREE.InstancedMesh(leafGeometry, leafMaterial, count);
+  const transform = new THREE.Object3D();
+  let placed = 0;
+
+  for (let i = 0; i < count; i++) {
+    const x = (rng() - 0.5) * 300;
+    const z = (rng() - 0.5) * 300;
+    if (Math.hypot(x, z) < 12) continue;
+
+    transform.position.set(x, 1.5, z);
+    transform.rotation.set(0, 0, 0);
+    transform.scale.set(1, 1, 1);
+    transform.updateMatrix();
+    trunks.setMatrixAt(placed, transform.matrix);
+
+    transform.position.set(x, 3.6, z);
+    transform.scale.set(1, 1.15, 1);
+    transform.updateMatrix();
+    leaves.setMatrixAt(placed, transform.matrix);
+    placed++;
+  }
+
+  trunks.count = placed;
+  leaves.count = placed;
+  trunks.instanceMatrix.needsUpdate = true;
+  leaves.instanceMatrix.needsUpdate = true;
+  trunks.castShadow = true;
+  leaves.castShadow = true;
+  worldGroup.add(trunks, leaves);
+}
+
 function buildHillsideMap() {
   // Jalan utama menurun + persimpangan (inspirasi Foto 4)
   addRoadStrip(0, 0, 10, 360);
@@ -1577,25 +1616,8 @@ function buildHillsideMap() {
     }
   }
 
-  // Pohon hijau + tiang utilitas
-  for (let i = 0; i < (isTouchDevice ? 28 : 65); i++) {
-    const x = (rng() - 0.5) * 300;
-    const z = (rng() - 0.5) * 300;
-    if (Math.hypot(x, z) < 12) continue;
-    const g = new THREE.Group();
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.34, 3, 6),
-      new THREE.MeshStandardMaterial({ color: 0x5b3a1e, roughness: 0.9 })
-    );
-    trunk.position.y = 1.5; g.add(trunk);
-    const leaves = new THREE.Mesh(
-      new THREE.SphereGeometry(1.9, 7, 6),
-      new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.85 })
-    );
-    leaves.position.y = 3.6; leaves.scale.y = 1.15; g.add(leaves);
-    g.position.set(x, 0, z);
-    worldGroup.add(g);
-  }
+  // Pohon statis memakai dua draw call melalui InstancedMesh.
+  addInstancedHillsideTrees(isTouchDevice ? 28 : 65);
 }
 
 function buildRailwayMap() {
@@ -1611,11 +1633,25 @@ function buildRailwayMap() {
   // Rel kereta melintang
   const railMat = new THREE.MeshStandardMaterial({ color: 0x333840, metalness: 0.7, roughness: 0.4 });
   const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.9 });
-  for (let rx = -200; rx <= 200; rx += (isTouchDevice ? 4 : 2)) {
-    const sl = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 16), sleeperMat);
-    sl.position.set(rx, 0.1, 26);
-    worldGroup.add(sl);
+  const sleeperStep = isTouchDevice ? 4 : 2;
+  const sleeperCount = Math.floor(400 / sleeperStep) + 1;
+  const sleepers = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.5, 0.1, 16),
+    sleeperMat,
+    sleeperCount
+  );
+  const sleeperTransform = new THREE.Object3D();
+  let sleeperIndex = 0;
+  for (let rx = -200; rx <= 200; rx += sleeperStep) {
+    sleeperTransform.position.set(rx, 0.1, 26);
+    sleeperTransform.rotation.set(0, 0, 0);
+    sleeperTransform.scale.set(1, 1, 1);
+    sleeperTransform.updateMatrix();
+    sleepers.setMatrixAt(sleeperIndex++, sleeperTransform.matrix);
   }
+  sleepers.count = sleeperIndex;
+  sleepers.instanceMatrix.needsUpdate = true;
+  worldGroup.add(sleepers);
   [-0.8, 0.8].forEach(rz => {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(420, 0.14, 0.18), railMat);
     rail.position.set(0, 0.18, 26 + rz);
