@@ -335,7 +335,7 @@ function loginAccount(username, password) {
   applyUserToGame();
 
   if (socket && socket.connected) {
-    socket.emit('loginProfile', {
+    socket.emit('authenticateProfile', {
       username: user.username, password: password, code: user.code
     });
   }
