@@ -586,3 +586,9 @@ body.in-game #game-canvas {
 }
 
 #settings-modal.hidden { display: none !important; }
+
+/* High-quality rendering remains canvas-based; UI stays above the render layer. */
+#game-canvas { image-rendering: auto; }
+@media (prefers-reduced-motion: reduce) {
+  #game-canvas { scroll-behavior: auto; }
+}
