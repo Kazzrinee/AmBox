@@ -35,6 +35,8 @@ try {
     await page.locator('#btn-close-settings').click();
     await page.locator('[data-tab="character"]').click();
     assert.equal(await page.locator('#tab-character').evaluate(el => !el.classList.contains('hidden')), true);
+    await page.locator('[data-tab="play"]').click();
+    assert.equal(await page.locator('#tab-play').evaluate(el => !el.classList.contains('hidden')), true);
 
     await page.locator('#btn-solo').click();
     await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
