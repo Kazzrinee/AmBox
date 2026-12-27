@@ -3,17 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Ambox — Open World Multiplayer</title>
-  <link rel="stylesheet" href="style.css">
+  <title>Ambox — Open World</title>
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
-  <!-- ================= MENU UTAMA ================= -->
   <div id="menu">
     <div class="logo-wrap">
-      <!-- Jika kamu menaruh file foto logo sebagai logo.jpg di folder public, akan dipakai otomatis -->
       <img id="logo-img" src="logo.jpg" alt="AMBOX"
            onerror="this.style.display='none';document.getElementById('logo-svg').style.display='block'">
-      <!-- Replika SVG dari Foto 1: langit sunset ungu->oranye, matahari, gedung kiri, menara kanan, AMBOX -->
       <svg id="logo-svg" viewBox="0 0 800 420" xmlns="http://www.w3.org/2000/svg" style="display:none;">
         <defs>
           <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
@@ -53,15 +50,181 @@
         </g>
       </svg>
     </div>
-    <p class="tagline">OPEN-WORLD FPS • CUSTOM SERVERS • FRIENDS • RAGDOLL</p>
+    <p class="tagline">OPEN-WORLD FPS • CHARACTERS • STORYLINE • CUSTOM SERVERS</p>
 
-    <div class="menu-grid">
-      <!-- KOLOM KIRI: AKUN & TEMAN -->
+    <div class="menu-tabs">
+      <button class="tab-btn active" data-tab="play">🎮 Play</button>
+      <button class="tab-btn" data-tab="character">👤 Karakter</button>
+      <button class="tab-btn" data-tab="worlds">🌍 Dunia</button>
+      <button class="tab-btn" data-tab="servers">🌐 Server</button>
+      <button class="tab-btn" data-tab="profile">💼 Profil</button>
+    </div>
+
+    <!-- ===== TAB PLAY ===== -->
+    <div class="tab-content" id="tab-play">
       <div class="card">
-        <h3>👤 Profil Pengguna</h3>
+        <h3>🎯 Mode Permainan</h3>
+        <div class="mode-grid">
+          <button class="mode-card active" data-mode="free">
+            <div class="mode-icon">🕹️</div>
+            <h4>Free Mode</h4>
+            <p>Jelajahi dunia bebas, misi ringan</p>
+          </button>
+          <button class="mode-card" data-mode="storyline">
+            <div class="mode-icon">📖</div>
+            <h4>Storyline</h4>
+            <p>Cerita berseri & karakter utama</p>
+          </button>
+          <button class="mode-card" data-mode="sandbox">
+            <div class="mode-icon">🧪</div>
+            <h4>Sandbox</h4>
+            <p>Semua terbuka, tanpa batasan</p>
+          </button>
+        </div>
+        <div id="mode-desc" class="mode-desc">Mode Free: Main bebas, 3 misi ringan, semua fitur tersedia.</div>
+      </div>
+
+      <div class="play-buttons">
+        <button id="btn-solo" class="btn-solo">🎮 Main Offline</button>
+        <button id="btn-global-online" class="btn-main">🌐 Main Online (Global)</button>
+      </div>
+      <p id="menu-status"></p>
+    </div>
+
+    <!-- ===== TAB CHARACTER ===== -->
+    <div class="tab-content hidden" id="tab-character">
+      <div class="card">
+        <h3>👤 Pilih Karakter</h3>
+        <div class="chars-grid" id="chars-grid">
+          <button class="char-card" data-char="ghost">
+            <div class="char-avatar" style="background:linear-gradient(135deg,#2a3a4d,#101820)">👻</div>
+            <h4>Ghost</h4>
+            <p class="char-desc">Spesialis senyap</p>
+            <ul class="char-stats">
+              <li>❤️ HP: 100</li>
+              <li>👟 Speed: 1.0x</li>
+              <li>🔫 Dmg: 1.15x</li>
+            </ul>
+            <div class="ability-line">✨ <b>Silent Step</b> — tak terlihat NPC 3.5s (CD 12s)</div>
+          </button>
+          <button class="char-card" data-char="tank">
+            <div class="char-avatar" style="background:linear-gradient(135deg,#4a3a2a,#1a1008)">🛡️</div>
+            <h4>Tank</h4>
+            <p class="char-desc">Benteng hidup</p>
+            <ul class="char-stats">
+              <li>❤️ HP: 150</li>
+              <li>👟 Speed: 0.85x</li>
+              <li>🔫 Dmg: 1.0x</li>
+            </ul>
+            <div class="ability-line">✨ <b>Iron Skin</b> — kurangi damage 70% (CD 15s)</div>
+          </button>
+          <button class="char-card" data-char="runner">
+            <div class="char-avatar" style="background:linear-gradient(135deg,#2a4d3a,#0f1f14)">⚡</div>
+            <h4>Runner</h4>
+            <p class="char-desc">Kilat</p>
+            <ul class="char-stats">
+              <li>❤️ HP: 80</li>
+              <li>👟 Speed: 1.35x</li>
+              <li>🔫 Dmg: 0.9x</li>
+            </ul>
+            <div class="ability-line">✨ <b>Sprint</b> — kecepatan 2.5x selama 0.8s (CD 8s)</div>
+          </button>
+          <button class="char-card" data-char="medic">
+            <div class="char-avatar" style="background:linear-gradient(135deg,#dddddd,#667788)">⚕️</div>
+            <h4>Medic</h4>
+            <p class="char-desc">Penyembuh</p>
+            <ul class="char-stats">
+              <li>❤️ HP: 110</li>
+              <li>👟 Speed: 1.0x</li>
+              <li>🔫 Dmg: 0.95x</li>
+            </ul>
+            <div class="ability-line">✨ <b>Self Heal</b> — +40 HP instan (CD 20s)</div>
+          </button>
+        </div>
+        <p class="selected-info">Terpilih: <b id="selected-char-name">Ghost</b></p>
+      </div>
+    </div>
+
+    <!-- ===== TAB WORLDS ===== -->
+    <div class="tab-content hidden" id="tab-worlds">
+      <div class="card">
+        <h3>🌍 Buat Dunia Baru (Tersimpan di Server)</h3>
+        <div class="row">
+          <input id="w-name" placeholder="Nama Dunia" maxlength="24" value="Ambox World">
+          <input id="w-code" placeholder="Kode 6-char (opsional)" maxlength="6" style="width:140px;text-transform:uppercase">
+        </div>
+        <div class="grid-2">
+          <label>Seed Dunia <input id="w-seed" type="number" value="1337"></label>
+          <label>Tema Langit
+            <select id="w-theme">
+              <option value="sunset">Sunset (Logo)</option>
+              <option value="day">Siang Cerah</option>
+              <option value="night">Malam Kota</option>
+              <option value="storm">Badai Ungu</option>
+            </select>
+          </label>
+          <label>Kepadatan Kota
+            <select id="w-density">
+              <option value="1">Normal</option>
+              <option value="1.4">Padat</option>
+              <option value="0.6">Pedesaan</option>
+            </select>
+          </label>
+          <label>Gravitasi (5-25) <input id="w-grav" type="number" value="22" min="5" max="25"></label>
+          <label>Mode
+            <select id="w-mode">
+              <option value="free">Free Mode</option>
+              <option value="storyline">Storyline</option>
+              <option value="sandbox">Sandbox</option>
+            </select>
+          </label>
+          <label>Max Pemain <input id="w-max" type="number" value="16" min="2" max="32"></label>
+        </div>
+        <div class="row" style="margin-top:6px;">
+          <label class="chk"><input type="checkbox" id="w-pvp" checked> PvP ON</label>
+          <label class="chk"><input type="checkbox" id="w-cops" checked> Polisi & NPC</label>
+          <label class="chk"><input type="checkbox" id="w-ragdoll" checked> Ragdoll</label>
+        </div>
+        <div class="row" style="margin-top:10px;">
+          <button id="btn-host-server" class="btn-main">🚀 Buat & Mainkan Server Ini</button>
+        </div>
+        <div class="row">
+          <button id="btn-save-world" class="btn-sm">💾 Simpan Perubahan</button>
+          <button id="btn-delete-world" class="btn-sm alt">🗑️ Hapus Dunia</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>📁 Daftar Dunia Tersimpan</h3>
+        <div id="worlds-list" class="list-box">Belum ada dunia tersimpan.</div>
+      </div>
+    </div>
+
+    <!-- ===== TAB SERVERS ===== -->
+    <div class="tab-content hidden" id="tab-servers">
+      <div class="card">
+        <h3>🌐 Server Aktif</h3>
+        <p class="hint-text">Klik server untuk masuk dengan kode 6 karakter.</p>
+        <div id="servers-list" class="list-box">Memuat server...</div>
+      </div>
+      <div class="card">
+        <h3>🔑 Gabung dengan Kode</h3>
+        <div class="row">
+          <input id="inp-join-code" placeholder="KODE 6 KARAKTER" maxlength="6"
+                 style="flex:1;text-transform:uppercase;letter-spacing:3px;text-align:center;font-size:16px;font-weight:800">
+          <button id="btn-join-room" class="btn-sm">Gabung</button>
+        </div>
+        <p class="hint-text">Kode server dibagikan host ke kamu (contoh: `A7K2M9`).</p>
+      </div>
+    </div>
+
+    <!-- ===== TAB PROFILE ===== -->
+    <div class="tab-content hidden" id="tab-profile">
+      <div class="card">
+        <h3>👤 Akun</h3>
         <div id="account-box">
-          <input id="inp-user" placeholder="Username (maks 14)" maxlength="14">
-          <input id="inp-pass" type="password" placeholder="Password / PIN">
+          <input id="inp-user" placeholder="Username (min 3, maks 14)" maxlength="14">
+          <input id="inp-pass" type="password" placeholder="Password / PIN (min 3)">
           <div class="row">
             <button id="btn-register" class="btn-sm">Daftar Akun</button>
             <button id="btn-login" class="btn-sm alt">Login</button>
@@ -70,7 +233,7 @@
         <div id="profile-box" class="hidden">
           <div class="profile-head">
             <span id="prof-name">-</span>
-            <span id="prof-code" title="Klik untuk copy kode teman">AMB-0000</span>
+            <span id="prof-code" title="Klik untuk copy">AMB-0000</span>
           </div>
           <div class="stats-row">
             <span>💰 <b id="prof-money">0</b></span>
@@ -82,77 +245,29 @@
             <button id="btn-logout" class="btn-sm alt">Logout</button>
           </div>
         </div>
+      </div>
 
-        <hr>
+      <div class="card">
         <h3>🤝 Teman (Kode Singkat)</h3>
         <div class="row">
-          <input id="inp-friend-code" placeholder="AMB-XXXX" maxlength="10" style="flex:1;">
+          <input id="inp-friend-code" placeholder="AMB-XXXX" maxlength="10" style="flex:1">
           <button id="btn-add-friend" class="btn-sm">Tambah</button>
         </div>
         <div id="friends-list" class="list-box">Belum ada teman.</div>
       </div>
-
-      <!-- KOLOM KANAN: SERVER & DUNIA -->
-      <div class="card">
-        <h3>🌍 Buat Server & Dunia Sendiri</h3>
-        <div class="row">
-          <input id="srv-name" placeholder="Nama Server" maxlength="20" value="Ambox World">
-          <input id="srv-code" placeholder="Kode Room (4)" maxlength="4" value="AMBO" style="width:95px;">
-        </div>
-        <div class="grid-2">
-          <label>Seed Dunia <input id="srv-seed" type="number" value="1337"></label>
-          <label>Tema Langit
-            <select id="srv-theme">
-              <option value="sunset">Sunset (Logo)</option>
-              <option value="day">Siang Cerah</option>
-              <option value="night">Malam Kota</option>
-              <option value="storm">Badai Ungu</option>
-            </select>
-          </label>
-          <label>Kepadatan Kota
-            <select id="srv-density">
-              <option value="1">Normal</option>
-              <option value="1.4">Padat</option>
-              <option value="0.6">Pedesaan</option>
-            </select>
-          </label>
-          <label>Gravitasi (5-25) <input id="srv-grav" type="number" value="22" min="5" max="25"></label>
-        </div>
-        <div class="row" style="margin-top:6px;">
-          <label class="chk"><input type="checkbox" id="srv-pvp" checked> PvP ON</label>
-          <label class="chk"><input type="checkbox" id="srv-cops" checked> Polisi & NPC</label>
-          <label class="chk"><input type="checkbox" id="srv-ragdoll" checked> Ragdoll</label>
-        </div>
-
-        <div class="row" style="margin-top:10px;">
-          <button id="btn-host-server" class="btn-main">🚀 Buat & Main Server Ini</button>
-        </div>
-        <div class="row">
-          <input id="inp-join-code" placeholder="Kode Room Teman" maxlength="4" style="flex:1;">
-          <button id="btn-join-room" class="btn-sm">Gabung Room</button>
-        </div>
-        <div id="server-list" class="list-box">Memuat daftar server...</div>
-      </div>
     </div>
-
-    <div class="bottom-actions">
-      <button id="btn-solo" class="btn-solo">🎮 Main Offline (Pakai Dunia di Atas)</button>
-      <button id="btn-global-online" class="btn-main">🌐 Main Online Global</button>
-    </div>
-    <p id="menu-status"></p>
   </div>
 
-  <!-- ================= HUD IN-GAME ================= -->
+  <!-- ===== HUD IN-GAME ===== -->
   <div id="hud" class="hidden">
     <div id="hud-left">
       <div id="money">$0</div>
-      <div id="hp-bar">
-        <div id="hp-fill"></div>
-        <span id="hp-text">HP 100/100</span>
-      </div>
+      <div id="hp-bar"><div id="hp-fill"></div><span id="hp-text">HP 100/100</span></div>
       <div id="ammo">🔫 15 / 120</div>
       <div id="wanted">⭐ 0</div>
       <div id="weapon-name">Pistol</div>
+      <div id="character-badge">👻 Ghost</div>
+      <div id="ability-badge">✨ Siap</div>
     </div>
     <div id="hud-room-info"></div>
     <div id="players">Pemain: 1</div>
@@ -165,9 +280,10 @@
   <div id="hint" class="hidden"></div>
   <div id="damage-vignette"></div>
   <div id="death-overlay" class="hidden">💀 TERTEMBAK</div>
+  <div id="story-overlay" class="hidden"></div>
   <div id="invite-modal" class="hidden"></div>
+  <div id="server-code-modal" class="hidden"></div>
 
-  <!-- Tombol cepat desktop / mobile -->
   <div id="quick-buttons" class="hidden">
     <button id="btn-shop" title="Toko Upgrade">🛒 Toko</button>
     <button id="btn-wanted-test" title="Test Wanted">⭐ Wanted</button>
@@ -183,13 +299,11 @@
     <div id="hitmarker">✕</div>
   </div>
 
-  <!-- ================= TOUCH CONTROLS ================= -->
   <div id="touch-controls" class="hidden">
-    <div id="joystick-base">
-      <div id="joystick-knob"></div>
-    </div>
+    <div id="joystick-base"><div id="joystick-knob"></div></div>
     <div id="action-buttons">
       <div class="btn-row">
+        <button id="btn-ability" class="action-btn small special">✨</button>
         <button id="btn-vehicle" class="action-btn small">🚗</button>
         <button id="btn-reload" class="action-btn small">↻</button>
         <button id="btn-ads" class="action-btn small">🎯</button>
@@ -201,36 +315,22 @@
     </div>
   </div>
 
-  <!-- ================= MODAL TOKO ================= -->
   <div id="shop-modal" class="hidden">
     <div class="modal-box">
-      <h2>🛒 Toko & Upgrade Ambox</h2>
+      <h2>🛒 Toko & Upgrade</h2>
       <p>Saldo: <b id="shop-money">$0</b></p>
       <div class="shop-grid">
         <button class="shop-item" data-item="medkit">❤️ Full Heal — $100</button>
         <button class="shop-item" data-item="ammo">📦 Ammo 120 — $150</button>
-        <button class="shop-item" data-item="smg">🔫 SMG (Cepat) — $600</button>
+        <button class="shop-item" data-item="smg">🔫 SMG — $600</button>
         <button class="shop-item" data-item="shotgun">💥 Shotgun — $900</button>
-        <button class="shop-item" data-item="armor">🛡️ Armor Max +50 — $400</button>
-        <button class="shop-item" data-item="speed">👟 Speed Boots — $500</button>
+        <button class="shop-item" data-item="armor">🛡️ Armor +50 — $400</button>
+        <button class="shop-item" data-item="speed">👟 Speed +15% — $500</button>
       </div>
       <button id="btn-close-shop" class="btn-sm" style="margin-top:10px;">Tutup</button>
     </div>
   </div>
-  
-<script>
-window.addEventListener('error', function(e) {
-  var el = document.getElementById('error-overlay');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'error-overlay';
-    el.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9999;background:#b00000;color:#fff;padding:10px;font:12px monospace;white-space:pre-wrap;';
-    document.body.appendChild(el);
-  }
-  el.textContent = 'ERROR: ' + (e.message || 'Gagal load script') + ' | ' + (e.filename || '');
-  el.style.display = 'block';
-});
-</script>
+
   <script type="importmap">
   {
     "imports": {
@@ -238,6 +338,6 @@ window.addEventListener('error', function(e) {
     }
   }
   </script>
-  <script type="module" src="./main.js?v=4"></script>
+  <script type="module" src="./main.js?v=5"></script>
 </body>
 </html>
