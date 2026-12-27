@@ -217,7 +217,20 @@
       <button id="btn-close-shop" class="btn-sm" style="margin-top:10px;">Tutup</button>
     </div>
   </div>
-
+  
+<script>
+window.addEventListener('error', function(e) {
+  var el = document.getElementById('error-overlay');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'error-overlay';
+    el.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9999;background:#b00000;color:#fff;padding:10px;font:12px monospace;white-space:pre-wrap;';
+    document.body.appendChild(el);
+  }
+  el.textContent = 'ERROR: ' + (e.message || 'Gagal load script') + ' | ' + (e.filename || '');
+  el.style.display = 'block';
+});
+</script>
   <script type="importmap">
   {
     "imports": {
