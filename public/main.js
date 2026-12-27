@@ -2657,22 +2657,20 @@ function updatePlayer(dt) {
   }
 
   const sprint = !isTouchDevice && keys['shift'] && fwd > 0.2;
-  const maxSpd = adsActive ? 5.2 : (sprint ? localPlayer.sprintSpeed : localPlayer.speed);
+  const maxSpd = (sprint ? localPlayer.sprintSpeed : localPlayer.speed) * speedMultiplier;
 
   const mag = Math.min(1, Math.hypot(fwd, strafe));
   if (mag > 0.01) {
-    const nF = fwd / Math.hypot(fwd, strafe || 0.001);
-    const nS = strafe / Math.hypot(fwd || 0.001, strafe);
+    const len = Math.hypot(fwd, strafe) || 1;
+    const nF = fwd / len, nS = strafe / len;
     const spd = maxSpd * mag * dt;
     const fX = -Math.sin(yaw), fZ = -Math.cos(yaw);
     const rX = Math.cos(yaw), rZ = -Math.sin(yaw);
     localRig.root.position.x += (fX * nF + rX * nS) * spd;
     localRig.root.position.z += (fZ * nF + rZ * nS) * spd;
-    playerBob += dt * (adsActive ? 4.5 : (sprint ? 12 : 9)) * mag;
-    walkSpeedSmooth = THREE.MathUtils.lerp(walkSpeedSmooth, maxSpd * mag, Math.min(1, dt * 10));
+    playerBob += dt * (sprint ? 12 : 9) * mag;
   } else {
-    playerBob *= Math.pow(0.84, dt * 60);
-    walkSpeedSmooth = THREE.MathUtils.lerp(walkSpeedSmooth, 0, Math.min(1, dt * 10));
+    playerBob *= Math.pow(0.85, dt * 60);
   }
 
   localRig.root.rotation.y = yaw;
@@ -2682,7 +2680,7 @@ function updatePlayer(dt) {
     localPlayer.onGround = false;
   }
 
-  localPlayer.velocity.y -= 24 * dt;
+  localPlayer.velocity.y -= worldConfig.gravity * dt;
   localRig.root.position.y += localPlayer.velocity.y * dt;
   if (localRig.root.position.y <= 0) {
     localRig.root.position.y = 0;
@@ -2690,21 +2688,30 @@ function updatePlayer(dt) {
     localPlayer.onGround = true;
   }
 
-  localRig.root.position.x = THREE.MathUtils.clamp(localRig.root.position.x, -490, 490);
-  localRig.root.position.z = THREE.MathUtils.clamp(localRig.root.position.z, -490, 490);
+  localRig.root.position.x = clamp(localRig.root.position.x, -490, 490);
+  localRig.root.position.z = clamp(localRig.root.position.z, -490, 490);
 
-  const bobY = Math.abs(Math.sin(playerBob)) * (adsActive ? 0.02 : 0.045);
+  const bobY = Math.abs(Math.sin(playerBob)) * (isTouchDevice ? 0.035 : 0.045);
   camera.position.set(
     localRig.root.position.x,
-    localRig.root.position.y + 1.64 + bobY,
+    localRig.root.position.y + (adsActive ? 1.58 : 1.64) + bobY,
     localRig.root.position.z
   );
   camera.rotation.order = 'YXZ';
   camera.rotation.y = yaw;
   camera.rotation.x = pitch;
-  camera.rotation.z = Math.sin(playerBob * 0.5) * 0.004 * (1 - adsLerp);
+  camera.rotation.z = Math.sin(playerBob * 0.5) * 0.004;
 
-  if (mouseDown || touchShoot) shoot();
+  const targetFov = adsActive ? 55 : 75;
+  if (Math.abs(camera.fov - targetFov) > 0.1) {
+    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 12);
+    camera.updateProjectionMatrix();
+  }
+
+  if ((mouseDown || touchShoot) && !inVehicle) {
+    const w = getCurrentWeapon();
+    if (w.auto || mouseDown) shoot();
+  }
 
   if (mode === 'online' && socket && socket.connected) {
     socket.emit('move', {
@@ -2717,26 +2724,21 @@ function updatePlayer(dt) {
   }
 }
 
-// ================= ANIMATE =================
+// ================= STORM LIGHTNING EFFECT =================
+function updateWeatherFX(dt) {
+  if (worldConfig.theme !== 'storm') return;
+  lightningTimer -= dt;
+  if (lightningTimer <= 0) {
+    lightningTimer = 3 + Math.random() * 6;
+    if (sunLight) sunLight.intensity = 6;
+    setTimeout(() => { applyTheme('storm'); }, 90);
+  }
+}
+
+// ================= ANIMATE LOOP =================
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
-
-  // FPS counter
-  fpsAccum += dt;
-  fpsFrames++;
-  if (fpsAccum >= 0.5) {
-    const fps = Math.round(fpsFrames / fpsAccum);
-    if (fpsEl) fpsEl.textContent = fps + ' FPS';
-    fpsAccum = 0;
-    fpsFrames = 0;
-  }
-
-  // Animate lake ripple
-  if (lakeMesh) {
-    lakeMesh.rotation.z = Math.sin(performance.now() * 0.0005) * 0.02;
-    lakeMesh.position.y = 0.09 + Math.sin(performance.now() * 0.0018) * 0.015;
-  }
 
   if (inVehicle) updateVehicle(dt);
   else { updatePlayer(dt); nearVehicle = findNearVehicle(); }
@@ -2748,6 +2750,7 @@ function animate() {
   updateTracersAndParticles(dt);
   updateRagdolls(dt);
   updatePickups(dt);
+  updateWeatherFX(dt);
   checkMission();
   drawMinimap();
   updateHUD();
@@ -2755,53 +2758,48 @@ function animate() {
   renderer.render(scene, camera);
 }
 
-// ================= BOOT =================
-function startGame(onlineMode) {
+// ================= START GAME =================
+function startGame(selectedMode) {
   isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 
-  document.getElementById('menu').classList.add('hidden');
-  document.getElementById('hud').classList.remove('hidden');
-  document.getElementById('top-buttons').classList.remove('hidden');
-  document.getElementById('mission-bar').classList.remove('hidden');
-  document.getElementById('notif-area').classList.remove('hidden');
-  document.getElementById('minimap').classList.remove('hidden');
-  document.getElementById('hint').classList.remove('hidden');
-  document.getElementById('crosshair').classList.remove('hidden');
+  document.getElementById('menu')?.classList.add('hidden');
+  document.getElementById('hud')?.classList.remove('hidden');
+  document.getElementById('quick-buttons')?.classList.remove('hidden');
+  document.getElementById('mission-bar')?.classList.remove('hidden');
+  document.getElementById('minimap')?.classList.remove('hidden');
+  document.getElementById('hint')?.classList.remove('hidden');
+  document.getElementById('crosshair')?.classList.remove('hidden');
+  document.getElementById('killfeed')?.classList.remove('hidden');
 
-  document.getElementById('btn-wanted-test').addEventListener('click', () => addWanted(1));
-  document.getElementById('btn-ads-toggle').addEventListener('click', () => {
-    adsRequested = !adsRequested;
-    updateHUD();
-  });
+  mode = selectedMode || 'local';
 
-  mode = onlineMode ? 'online' : 'local';
-  initThree();
-  startMission(0);
+  if (!renderer) {
+    initThree();
+    startMission(0);
+    if (isTouchDevice) setupTouchControls();
 
-  if (isTouchDevice) setupTouchControls();
+    const m = MISSIONS[0].target;
+    const d = Math.hypot(m.x, m.z);
+    yaw = Math.atan2(-m.x / d, -m.z / d);
+    pitch = -0.05;
 
-  const m = MISSIONS[0].target;
-  const d = Math.hypot(m.x, m.z);
-  yaw = Math.atan2(-m.x / d, -m.z / d);
-  pitch = -0.04;
-
-  if (onlineMode) {
-    const name = document.getElementById('playerName').value || 'Player';
-    connectOnline(name);
+    animate();
+  } else {
+    applyTheme(worldConfig.theme);
   }
+
+  if (!currentUser) {
+    const guestName = 'Guest' + Math.floor(Math.random() * 900 + 100);
+    localStorage.setItem('ambox_guest_name', guestName);
+  }
+
   updateHUD();
-  animate();
+  updateAccountUI();
 }
 
-// Logo fallback
-const logoImg = document.getElementById('game-logo');
-if (logoImg) {
-  logoImg.addEventListener('error', () => {
-    logoImg.style.display = 'none';
-    const fb = document.getElementById('logo-fallback');
-    if (fb) fb.style.display = 'block';
-  });
-}
+setupUIListeners();
 
-document.getElementById('btnLocal').addEventListener('click', () => startGame(false));
-document.getElementById('btnOnline').addEventListener('click', () => startGame(true));
+// Global helpers untuk tombol HTML
+window.openShop = openShop;
+window.__joinFriendRoom = window.__joinFriendRoom || (async () => {});
+window.__inviteFriend = window.__inviteFriend || (() => {});
