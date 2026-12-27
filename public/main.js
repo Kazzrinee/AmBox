@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 
 // ================= KONFIG =================
 // Ganti ke URL Railway setelah deploy backend
@@ -103,6 +109,141 @@ function updateSetting(key, value) {
   saveGameSettings();
   applyGameSettings();
   syncSettingsUI();
+}
+
+
+/* ================= ADVANCED REAL-TIME GRAPHICS =================
+   Scalable effects: procedural atmosphere/clouds/GPU particles at medium+;
+   planar reflections and post-processing are desktop High only.
+*/
+let advancedComposer = null;
+let advancedGraphicsGroup = null;
+let advancedParticleSystem = null;
+let advancedCloudLayers = [];
+let advancedGradePass = null;
+let advancedMotionPass = null;
+let advancedPreviousCamera = null;
+let advancedGraphicsQuality = 'medium';
+
+const COLOR_GRADE_SHADER = {
+  uniforms: { tDiffuse: { value: null }, uContrast: { value: 1.08 }, uSaturation: { value: 1.06 }, uVignette: { value: 0.16 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uContrast; uniform float uSaturation; uniform float uVignette; varying vec2 vUv;
+    void main(){ vec4 c=texture2D(tDiffuse,vUv); vec3 l=vec3(dot(c.rgb,vec3(.2126,.7152,.0722))); c.rgb=mix(l,c.rgb,uSaturation); c.rgb=(c.rgb-.5)*uContrast+.5;
+    float v=smoothstep(1.15,.24,length((vUv-.5)*vec2(1.0,.86))); c.rgb*=mix(1.0,v,uVignette); gl_FragColor=c; }`
+};
+
+const CAMERA_BLUR_SHADER = {
+  uniforms: { tDiffuse: { value: null }, uVelocity: { value: new THREE.Vector2() }, uStrength: { value: 0.22 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uVelocity; uniform float uStrength; varying vec2 vUv;
+    void main(){ vec2 d=uVelocity*uStrength; vec4 c=texture2D(tDiffuse,vUv)*.4; c+=texture2D(tDiffuse,vUv-d*.5)*.3; c+=texture2D(tDiffuse,vUv-d)*.2; c+=texture2D(tDiffuse,vUv+d*.25)*.1; gl_FragColor=c; }`
+};
+
+function makeAtmosphereAndClouds(sceneRef) {
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(900, 32, 20),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      vertexShader: `varying vec3 vWorld; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vWorld=normalize(w.xyz-cameraPosition); gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `varying vec3 vWorld; void main(){ float h=max(vWorld.y,0.0); float horizon=pow(1.0-abs(vWorld.y),3.2); vec3 zenith=vec3(.12,.25,.43); vec3 haze=vec3(.68,.73,.76); vec3 low=vec3(.82,.65,.49); vec3 col=mix(haze,zenith,smoothstep(.02,.78,h)); col=mix(col,low,horizon*.32); float sun=pow(max(dot(normalize(vWorld),normalize(vec3(-.45,.62,-.5))),0.0),48.0); col+=vec3(1.0,.68,.38)*sun*.42; gl_FragColor=vec4(col,1.0); }`
+    })
+  );
+  sky.frustumCulled = false;
+  sceneRef.add(sky);
+
+  const cloudMaterial = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: .42 }, uScale: { value: 1.0 } },
+    vertexShader: `varying vec2 vUv; varying vec3 vWorld; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `varying vec2 vUv; varying vec3 vWorld; uniform float uTime; uniform float uOpacity; uniform float uScale;
+      float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y); }
+      float fbm(vec2 p){ float v=0.,a=.5; for(int i=0;i<5;i++){v+=noise(p)*a;p=p*2.03+17.1;a*=.5;} return v; }
+      void main(){ vec2 p=vUv*vec2(7.0,3.4)*uScale+vec2(uTime*.006,uTime*.002); float n=fbm(p); float cloud=smoothstep(.48,.72,n); float edge=smoothstep(0.0,.18,vUv.y)*smoothstep(0.0,.18,1.0-vUv.y); float alpha=cloud*edge*uOpacity; vec3 c=mix(vec3(.34,.43,.55),vec3(.92,.91,.86),clamp(n+.12,0.,1.)); gl_FragColor=vec4(c,alpha); }`
+  });
+  const cloud = new THREE.Mesh(new THREE.PlaneGeometry(700, 390), cloudMaterial);
+  cloud.rotation.x = -Math.PI / 2;
+  cloud.position.set(0, 92, -80);
+  cloud.frustumCulled = false;
+  sceneRef.add(cloud);
+  advancedCloudLayers.push(cloudMaterial);
+
+  const count = isTouchDevice ? 220 : 720;
+  const positions = new Float32Array(count * 3);
+  const seeds = new Float32Array(count);
+  for (let i=0;i<count;i++) {
+    positions[i*3]=(Math.random()-.5)*150;
+    positions[i*3+1]=Math.random()*24+1;
+    positions[i*3+2]=(Math.random()-.5)*150;
+    seeds[i]=Math.random();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(positions,3));
+  geo.setAttribute('aSeed',new THREE.BufferAttribute(seeds,1));
+  advancedParticleSystem = new THREE.Points(geo,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    uniforms:{uTime:{value:0},uPixelRatio:{value:Math.min(devicePixelRatio||1,1.5)}},
+    vertexShader:`attribute float aSeed; uniform float uTime; uniform float uPixelRatio; varying float vAlpha; void main(){ vec3 p=position; p.y=mod(p.y+uTime*(.8+aSeed*1.4),27.0); p.x+=sin(uTime*.22+aSeed*20.0)*.7; vec4 mv=modelViewMatrix*vec4(p,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=clamp((1.8+aSeed*2.2)*uPixelRatio*(90.0/-mv.z),1.0,5.0); vAlpha=.18+aSeed*.25; }`,
+    fragmentShader:`varying float vAlpha; void main(){ float d=length(gl_PointCoord-.5); float a=smoothstep(.5,.05,d)*vAlpha; gl_FragColor=vec4(.76,.84,.91,a); }`
+  }));
+  sceneRef.add(advancedParticleSystem);
+
+  if (gameSettings.quality === 'high' && !isTouchDevice) {
+    try {
+      const puddle = new Reflector(new THREE.PlaneGeometry(13, 8), {
+        clipBias: .002, textureWidth: 512, textureHeight: 512,
+        color: 0x87929c, recursion: 0
+      });
+      puddle.rotation.x = -Math.PI/2;
+      puddle.position.set(18,.035,12);
+      puddle.material.transparent = true;
+      puddle.material.opacity = .72;
+      sceneRef.add(puddle);
+    } catch (error) { console.warn('AmBox planar reflection unavailable:',error); }
+  }
+}
+
+function initAdvancedGraphics(sceneRef, cameraRef, rendererRef) {
+  advancedGraphicsQuality = gameSettings.quality;
+  advancedGraphicsGroup = new THREE.Group();
+  sceneRef.add(advancedGraphicsGroup);
+  advancedCloudLayers = [];
+  if (gameSettings.quality !== 'low') makeAtmosphereAndClouds(sceneRef);
+  if (gameSettings.quality === 'high' && !isTouchDevice) {
+    try {
+      advancedComposer = new EffectComposer(rendererRef);
+      advancedComposer.addPass(new RenderPass(sceneRef,cameraRef));
+      advancedComposer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.34,.62,.82));
+      advancedMotionPass = new ShaderPass(CAMERA_BLUR_SHADER);
+      advancedComposer.addPass(advancedMotionPass);
+      advancedGradePass = new ShaderPass(COLOR_GRADE_SHADER);
+      advancedComposer.addPass(advancedGradePass);
+      advancedComposer.addPass(new OutputPass());
+    } catch (error) {
+      console.warn('AmBox post-processing fallback:',error);
+      advancedComposer = null;
+    }
+  }
+  advancedPreviousCamera = {x:cameraRef.rotation.x,y:cameraRef.rotation.y,z:cameraRef.rotation.z};
+}
+
+function renderAdvancedGraphics(dt, cameraRef, rendererRef, sceneRef) {
+  for (const material of advancedCloudLayers) material.uniforms.uTime.value += dt;
+  if (advancedParticleSystem) advancedParticleSystem.material.uniforms.uTime.value += dt;
+  if (advancedComposer && advancedMotionPass && advancedPreviousCamera) {
+    const dx=THREE.MathUtils.clamp(cameraRef.rotation.y-advancedPreviousCamera.y,-.08,.08);
+    const dy=THREE.MathUtils.clamp(cameraRef.rotation.x-advancedPreviousCamera.x,-.08,.08);
+    advancedMotionPass.uniforms.uVelocity.value.set(dx,dy);
+    advancedPreviousCamera.x=cameraRef.rotation.x;
+    advancedPreviousCamera.y=cameraRef.rotation.y;
+    advancedPreviousCamera.z=cameraRef.rotation.z;
+    advancedComposer.render(dt);
+  } else rendererRef.render(sceneRef,cameraRef);
+}
+
+function resizeAdvancedGraphics(width,height) {
+  advancedComposer?.setSize(width,height);
 }
 
 function showToast(text, duration = 2400) {
@@ -655,8 +796,9 @@ function buildEnvironmentMap() {
 // ================= 3D CARS (E30, SUPRA, HELLCAT) =================
 function createCarModel(type = 'e30', colorKey = 'white') {
   const baseColor = CAR_COLORS[colorKey] ?? 0xf2f2f2;
-  const paint = new THREE.MeshStandardMaterial({
-    color: baseColor, roughness: 0.25, metalness: 0.55
+  const paint = new THREE.MeshPhysicalMaterial({
+    color: baseColor, roughness: 0.24, metalness: 0.62,
+    clearcoat: 0.82, clearcoatRoughness: 0.16, envMapIntensity: 1.25
   });
   const blackTrim = shared.gunGrip;
   const group = new THREE.Group();
@@ -3420,11 +3562,13 @@ function initThree() {
   buildViewmodel();
 
   scene.add(camera);
+  initAdvancedGraphics(scene, camera, renderer);
 
   window.addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
+    resizeAdvancedGraphics(innerWidth, innerHeight);
   });
 
   window.addEventListener('keydown', e => {
@@ -3509,7 +3653,7 @@ function animate() {
   drawMinimap();
   updateHUD();
 
-  renderer.render(scene, camera);
+  renderAdvancedGraphics(dt, camera, renderer, scene);
 }
 
 // ================= START GAME =================
