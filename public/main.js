@@ -3245,7 +3245,7 @@ function setupTouchControls() {
     e.preventDefault();
     const dx = e.clientX - lx, dy = e.clientY - ly;
     lx = e.clientX; ly = e.clientY;
-    const sens = adsActive ? 0.003 : 0.0045;
+    const sens = (adsActive ? 0.003 : 0.0045) * Number(gameSettings.sensitivity || 1);
     yaw -= dx * sens;
     pitch -= dy * sens;
     pitch = clamp(pitch, -1.5, 1.5);
@@ -3567,6 +3567,7 @@ function setupUI() {
   // Tab switch
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (!btn.dataset.tab) return;
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
       btn.classList.add('active');
@@ -3589,6 +3590,9 @@ function setupUI() {
   $('setting-shake')?.addEventListener('change', e => updateSetting('cameraShake', e.target.checked));
   $('setting-crosshair')?.addEventListener('change', e => updateSetting('crosshair', e.target.checked));
   $('setting-volume')?.addEventListener('input', e => updateSetting('volume', clamp(Number(e.target.value), 0, 100)));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('settings-modal')?.classList.contains('hidden')) closeSettings();
+  });
   $('btn-reset-settings')?.addEventListener('click', () => {
     gameSettings = { ...DEFAULT_SETTINGS };
     saveGameSettings();
