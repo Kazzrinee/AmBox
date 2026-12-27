@@ -3564,12 +3564,18 @@ function createRemotePlayer(id, data) {
 }
 
 function updateRemotePlayers(dt) {
+  const safeDt = Math.max(0.001, dt);
+  const blend = Math.min(1, dt * 12);
   remotePlayers.forEach(rp => {
-    const before = rp.current.clone();
-    rp.current.lerp(rp.target, Math.min(1, dt * 12));
+    // Measure the interpolation delta before mutating current, without allocating
+    // a temporary Vector3 on every player on every rendered frame.
+    const dx = rp.target.x - rp.current.x;
+    const dy = rp.target.y - rp.current.y;
+    const dz = rp.target.z - rp.current.z;
+    rp.current.lerp(rp.target, blend);
     rp.rig.root.position.copy(rp.current);
     rp.rig.root.rotation.y = rp.targetYaw;
-    const speed = before.distanceTo(rp.current) / Math.max(0.001, dt);
+    const speed = Math.hypot(dx, dy, dz) * blend / safeDt;
     animateRigWalk(rp.rig, dt, speed, false);
   });
 }
