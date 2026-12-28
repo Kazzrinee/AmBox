@@ -971,8 +971,10 @@ function updateDynamicWorld(dt, force = false) {
   if (worldConfig.theme !== 'dynamic' || !scene) return;
   dynamicWorldAccumulator += Math.max(0, dt || 0);
   if (!force && dynamicWorldAccumulator < 0.25) return;
+  const elapsed = dynamicWorldAccumulator;
   dynamicWorldAccumulator = 0;
-  dynamicWorldTime = (dynamicWorldTime + Math.max(0, dt || 0) * 0.04) % 24;
+  if (!scene.fog) scene.fog = new THREE.Fog(0x9bcaf0, 120, 520);
+  dynamicWorldTime = (dynamicWorldTime + elapsed * 0.04) % 24;
 
   const stops = [
     { t: 0, sky: 0x071326, haze: 0x182c45, low: 0x111b35, fog: 0x111a2b, sun: 0x8ba9e8, sunPower: 0.22, hemi: 0x33476b, ground: 0x111827, hemiPower: 0.35 },
