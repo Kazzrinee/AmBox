@@ -252,6 +252,13 @@ try {
     assert.equal(downtownLivingCity.trafficFinite, true);
     assert.equal(downtownLivingCity.pedestrianFinite, true);
     assert.equal(downtownLivingCity.signalControlled, true, 'Downtown should retain its traffic signal system');
+    const downtownEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
+    assert.equal(downtownEvent.built, true);
+    assert.equal(downtownEvent.mapId, 'downtown');
+    assert.equal(downtownEvent.startsVisible, true);
+    assert.equal(downtownEvent.closesOnSchedule, true);
+    assert.equal(downtownEvent.reopensOnSchedule, true);
+    assert.equal(downtownEvent.finite, true);
 
     const downtownBuildingCollision = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownBuildingCollision());
     assert.equal(downtownBuildingCollision.blockedInside, true, 'building collision should block the building footprint');
@@ -445,6 +452,13 @@ try {
     assert.equal(mapCollision.finite, true, mapId + ' building collider bounds should be finite');
     assert.equal(mapCollision.centerBlocked, true, mapId + ' should block movement through a building');
     assert.equal(mapCollision.spawnClear, true, mapId + ' should keep the starting road clear');
+    const ambientEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
+    assert.equal(ambientEvent.built, true, mapId + ' should build its ambient event');
+    assert.equal(ambientEvent.mapId, mapId);
+    assert.equal(ambientEvent.startsVisible, true, mapId + ' ambient event should start visible');
+    assert.equal(ambientEvent.closesOnSchedule, true, mapId + ' ambient event should close on schedule');
+    assert.equal(ambientEvent.reopensOnSchedule, true, mapId + ' ambient event should reopen on schedule');
+    assert.equal(ambientEvent.finite, true, mapId + ' ambient event state should remain finite');
     await page.close();
   }
 
