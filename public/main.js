@@ -255,14 +255,19 @@ const CAMERA_BLUR_SHADER = {
 };
 
 function makeAtmosphereAndClouds(sceneRef) {
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(900, 32, 20),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false,
-      vertexShader: `varying vec3 vWorld; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vWorld=normalize(w.xyz-cameraPosition); gl_Position=projectionMatrix*viewMatrix*w; }`,
-      fragmentShader: `varying vec3 vWorld; void main(){ float h=max(vWorld.y,0.0); float horizon=pow(1.0-abs(vWorld.y),3.2); vec3 zenith=vec3(.12,.25,.43); vec3 haze=vec3(.68,.73,.76); vec3 low=vec3(.82,.65,.49); vec3 col=mix(haze,zenith,smoothstep(.02,.78,h)); col=mix(col,low,horizon*.32); float sun=pow(max(dot(normalize(vWorld),normalize(vec3(-.45,.62,-.5))),0.0),48.0); col+=vec3(1.0,.68,.38)*sun*.42; gl_FragColor=vec4(col,1.0); }`
-    })
-  );
+  dynamicSkyMaterial = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    uniforms: {
+      uZenith: { value: new THREE.Color(0x367fca) },
+      uHorizon: { value: new THREE.Color(0x9bcaf0) },
+      uLow: { value: new THREE.Color(0xd8e8f3) },
+      uSunColor: { value: new THREE.Color(0xfff4df) },
+      uSunDirection: { value: new THREE.Vector3(-0.45, 0.62, -0.5).normalize() }
+    },
+    vertexShader: `varying vec3 vWorld; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vWorld=normalize(w.xyz-cameraPosition); gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uLow; uniform vec3 uSunColor; uniform vec3 uSunDirection; varying vec3 vWorld; void main(){ float h=max(vWorld.y,0.0); float horizon=pow(1.0-abs(vWorld.y),3.2); vec3 col=mix(uHorizon,uZenith,smoothstep(.02,.78,h)); col=mix(col,uLow,horizon*.32); float sun=pow(max(dot(normalize(vWorld),normalize(uSunDirection)),0.0),48.0); col+=uSunColor*sun*.42; gl_FragColor=vec4(col,1.0); }`
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 20), dynamicSkyMaterial);
   sky.frustumCulled = false;
   advancedGraphicsGroup.add(sky);
 
@@ -339,6 +344,7 @@ function initAdvancedGraphics(sceneRef, cameraRef, rendererRef) {
   advancedGraphicsQuality = gameSettings.quality;
   advancedCloudLayers = [];
   advancedParticleSystem = null;
+  dynamicSkyMaterial = null;
   advancedComposer = null;
   advancedGradePass = null;
   advancedMotionPass = null;
@@ -612,6 +618,13 @@ let viewRoot, muzzleFlashMesh, muzzleLight, viewMag, gunGroup;
 let worldGroup;
 let sunLight, hemiLight;
 let lightningTimer = 0;
+let dynamicWorldTime = 8.5;
+let dynamicWorldAccumulator = 0;
+let dynamicCityMaterials = [];
+let dynamicSkyMaterial = null;
+const dynamicColorA = new THREE.Color();
+const dynamicColorB = new THREE.Color();
+const dynamicColorC = new THREE.Color();
 let envTex;
 
 // ================= AKUN & TEMAN =================
@@ -928,7 +941,9 @@ const shared = {
 // ================= THEME =================
 function applyTheme(themeName) {
   if (!scene) return;
-  if (themeName === 'sunset') {
+  if (themeName === 'dynamic') {
+    updateDynamicWorld(0, true);
+  } else if (themeName === 'sunset') {
     scene.background = new THREE.Color(0x9b4d78);
     scene.fog = new THREE.Fog(0xf08a5d, 90, 430);
     if (sunLight) { sunLight.color.setHex(0xffc078); sunLight.intensity = 2.7; }
@@ -950,6 +965,83 @@ function applyTheme(themeName) {
     if (sunLight) { sunLight.color.setHex(0xfff8e8); sunLight.intensity = 2.9; }
     if (hemiLight) { hemiLight.color.setHex(0xcde8ff); hemiLight.groundColor.setHex(0x4a7a3a); hemiLight.intensity = 1.0; }
   }
+}
+
+function updateDynamicWorld(dt, force = false) {
+  if (worldConfig.theme !== 'dynamic' || !scene) return;
+  dynamicWorldAccumulator += Math.max(0, dt || 0);
+  if (!force && dynamicWorldAccumulator < 0.25) return;
+  const elapsed = dynamicWorldAccumulator;
+  dynamicWorldAccumulator = 0;
+  if (!scene.fog) scene.fog = new THREE.Fog(0x9bcaf0, 120, 520);
+  dynamicWorldTime = (dynamicWorldTime + elapsed * 0.04) % 24;
+
+  const stops = [
+    { t: 0, sky: 0x071326, haze: 0x182c45, low: 0x111b35, fog: 0x111a2b, sun: 0x8ba9e8, sunPower: 0.22, hemi: 0x33476b, ground: 0x111827, hemiPower: 0.35 },
+    { t: 5, sky: 0x4a6385, haze: 0xe9a77c, low: 0xf3b98b, fog: 0xb7a5a0, sun: 0xffb477, sunPower: 0.8, hemi: 0x8a9ab2, ground: 0x4b493d, hemiPower: 0.65 },
+    { t: 8, sky: 0x367fca, haze: 0x9bcaf0, low: 0xd8e8f3, fog: 0x9bcaf0, sun: 0xfff4df, sunPower: 2.3, hemi: 0xcde8ff, ground: 0x4a7a3a, hemiPower: 1.0 },
+    { t: 16, sky: 0x367fca, haze: 0x9bcaf0, low: 0xd8e8f3, fog: 0x9bcaf0, sun: 0xfff4df, sunPower: 2.3, hemi: 0xcde8ff, ground: 0x4a7a3a, hemiPower: 1.0 },
+    { t: 19, sky: 0x9b4d78, haze: 0xf08a5d, low: 0xffbd83, fog: 0xd17c75, sun: 0xffa45f, sunPower: 1.25, hemi: 0xffb37a, ground: 0x3a243b, hemiPower: 0.72 },
+    { t: 21, sky: 0x10172d, haze: 0x27334d, low: 0x20243a, fog: 0x182238, sun: 0x9aade0, sunPower: 0.32, hemi: 0x465779, ground: 0x171b2b, hemiPower: 0.4 },
+    { t: 24, sky: 0x071326, haze: 0x182c45, low: 0x111b35, fog: 0x111a2b, sun: 0x8ba9e8, sunPower: 0.22, hemi: 0x33476b, ground: 0x111827, hemiPower: 0.35 }
+  ];
+  let index = 0;
+  while (index < stops.length - 2 && dynamicWorldTime > stops[index + 1].t) index++;
+  const a = stops[index], b = stops[index + 1];
+  const raw = clamp((dynamicWorldTime - a.t) / Math.max(0.001, b.t - a.t), 0, 1);
+  const blend = raw * raw * (3 - 2 * raw);
+  const color = (key, target) => {
+    dynamicColorA.setHex(a[key]);
+    dynamicColorB.setHex(b[key]);
+    return target.copy(dynamicColorA).lerp(dynamicColorB, blend);
+  };
+
+  scene.background = color('sky', dynamicColorC).clone();
+  if (scene.fog) {
+    scene.fog.color.copy(color('fog', dynamicColorC));
+    scene.fog.near = 70 + Math.sin((dynamicWorldTime / 24) * Math.PI) * 50;
+    scene.fog.far = 320 + Math.sin((dynamicWorldTime / 24) * Math.PI) * 200;
+  }
+  if (sunLight) {
+    sunLight.color.copy(color('sun', dynamicColorC));
+    sunLight.intensity = THREE.MathUtils.lerp(a.sunPower, b.sunPower, blend);
+    const angle = ((dynamicWorldTime - 6) / 24) * Math.PI * 2;
+    sunLight.position.set(Math.cos(angle) * 120, Math.sin(angle) * 115, 50);
+  }
+  if (hemiLight) {
+    hemiLight.color.copy(color('hemi', dynamicColorC));
+    hemiLight.groundColor.copy(color('ground', dynamicColorC));
+    hemiLight.intensity = THREE.MathUtils.lerp(a.hemiPower, b.hemiPower, blend);
+  }
+  if (dynamicSkyMaterial) {
+    dynamicSkyMaterial.uniforms.uZenith.value.copy(color('sky', dynamicColorC));
+    dynamicSkyMaterial.uniforms.uHorizon.value.copy(color('haze', dynamicColorC));
+    dynamicSkyMaterial.uniforms.uLow.value.copy(color('low', dynamicColorC));
+    const sunAngle = ((dynamicWorldTime - 6) / 24) * Math.PI * 2;
+    dynamicSkyMaterial.uniforms.uSunDirection.value.set(Math.cos(sunAngle), Math.sin(sunAngle), -0.5).normalize();
+    dynamicSkyMaterial.uniforms.uSunColor.value.copy(color('sun', dynamicColorC));
+  }
+  const nightAmount = Math.max(
+    1 - THREE.MathUtils.smoothstep(dynamicWorldTime, 5, 8),
+    THREE.MathUtils.smoothstep(dynamicWorldTime, 18, 22)
+  );
+  for (const entry of dynamicCityMaterials) {
+    entry.material.emissiveIntensity = entry.base * (0.45 + nightAmount * 1.55);
+  }
+}
+
+function captureDynamicCityMaterials() {
+  dynamicCityMaterials = [];
+  if (worldConfig.theme !== 'dynamic' || !worldGroup) return;
+  const seen = new Set();
+  worldGroup.traverse(object => {
+    const materials = Array.isArray(object.material) ? object.material : (object.material ? [object.material] : []);
+    for (const material of materials) {
+      if (!material?.emissive || seen.has(material)) continue;
+      seen.add(material);
+      dynamicCityMaterials.push({ material, base: material.emissiveIntensity || 0 });
+    }
+  });
 }
 
 function buildEnvironmentMap() {
@@ -1483,10 +1575,12 @@ function buildWorld() {
     buildDowntownPedestrians();
   }
 
-  // Awan besar gaya anime untuk map siang (Foto 4-5)
-  if (worldConfig.theme === 'day' && !isTouchDevice) {
+  // Awan map siang dan dunia dinamis.
+  if ((worldConfig.theme === 'day' || worldConfig.theme === 'dynamic') && !isTouchDevice) {
     buildClouds();
   }
+  captureDynamicCityMaterials();
+  if (worldConfig.theme === 'dynamic') updateDynamicWorld(0, true);
 }
 
 function buildClouds() {
@@ -4273,6 +4367,7 @@ function animate() {
 
   updateAmbientTraffic(dt);
   updateDowntownPedestrians(dt);
+  updateDynamicWorld(dt);
   updateViewmodel(dt);
   updateRemotePlayers(dt);
   updateNPCs(dt);
