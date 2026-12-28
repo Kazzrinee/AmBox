@@ -90,6 +90,18 @@ try {
   const legacyLoaded = once(host, 'profileLoaded');
   host.emit('loginProfile', { username: 'Legacy', password: 'oldpass' });
   assert.equal((await legacyLoaded).username, 'Legacy', 'existing plaintext accounts should remain able to log in');
+  const sanitizedProfile = once(host, 'profileSaved');
+  host.emit('saveProfile', {
+    username: 'Legacy', money: 600, kills: 0, level: 1,
+    unlockedCars: ['supra', '../invalid-model', 'supra'],
+    character: '<script>alert(1)</script>',
+    carModel: '../invalid-model'
+  });
+  const savedAvatar = await sanitizedProfile;
+  assert.equal(savedAvatar.character, 'ghost', 'profile saves should reject unknown character IDs');
+  assert.equal(savedAvatar.carModel, 'e30', 'profile saves should reject unknown vehicle model IDs');
+  assert.deepEqual(savedAvatar.unlockedCars, ['supra'],
+    'profile saves should keep only unique, known vehicle model IDs');
 
   const deniedSystemUpdate = once(host, 'worldError');
   host.emit('updateWorld', { code: 'HILL01', name: 'System World Takeover' });
