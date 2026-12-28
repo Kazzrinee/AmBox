@@ -2105,6 +2105,27 @@ function buildDowntownTraffic() {
   ambientTraffic = { cars, body, cabin, headlights, taillights, transform };
 }
 
+function getTrafficFollowingSpeed(car, cars) {
+  const lane = car.axis === 'z' ? car.x : car.z;
+  const position = car.axis === 'z' ? car.z : car.x;
+  let nearestGap = Infinity;
+
+  for (let i = 0; i < cars.length; i++) {
+    const other = cars[i];
+    if (other === car || other.axis !== car.axis || other.direction !== car.direction) continue;
+    const otherLane = other.axis === 'z' ? other.x : other.z;
+    if (Math.abs(otherLane - lane) > 0.1) continue;
+    const otherPosition = other.axis === 'z' ? other.z : other.x;
+    const gap = (otherPosition - position) * car.direction;
+    if (gap > 0 && gap < nearestGap) nearestGap = gap;
+  }
+
+  if (!Number.isFinite(nearestGap)) return car.cruiseSpeed;
+  const safeGap = 7.5;
+  const brakingDistance = Math.max(0, nearestGap - safeGap);
+  return Math.min(car.cruiseSpeed, Math.sqrt(2 * 5.5 * brakingDistance));
+}
+
 function updateAmbientTraffic(dt) {
   if (!ambientTraffic) return;
   updateDowntownTrafficSignal(dt);
@@ -2119,7 +2140,7 @@ function updateAmbientTraffic(dt) {
     const position = car.axis === 'z' ? car.z : car.x;
     const distanceToStop = car.direction > 0 ? 6.6 - position : position + 6.6;
     const greenForLane = phase.axis === car.axis && phase.aspect === 'green';
-    let targetSpeed = car.cruiseSpeed;
+    let targetSpeed = Math.min(car.cruiseSpeed, getTrafficFollowingSpeed(car, cars));
 
     // Berhenti sebelum garis henti; kendaraan yang sudah masuk simpang tetap mengosongkannya.
     if (!greenForLane && distanceToStop > 0) {
@@ -2365,6 +2386,21 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           crossing: pedestrian.crossing
         }))
       };
+    },
+    testTrafficFollowing() {
+      const lead = { axis: 'z', x: -3.5, z: 12, direction: 1, cruiseSpeed: 10 };
+      const follower = { axis: 'z', x: -3.5, z: 0, direction: 1, cruiseSpeed: 10 };
+      const behind = { axis: 'z', x: -3.5, z: -18, direction: 1, cruiseSpeed: 10 };
+      const otherLane = { axis: 'z', x: 3.5, z: 5, direction: 1, cruiseSpeed: 10 };
+      const opposite = { axis: 'z', x: -3.5, z: 5, direction: -1, cruiseSpeed: 10 };
+      const cars = [lead, follower, behind, otherLane, opposite];
+      const followingSpeed = getTrafficFollowingSpeed(follower, cars);
+      const clearLaneSpeed = getTrafficFollowingSpeed(lead, cars);
+      const stoppedGapSpeed = getTrafficFollowingSpeed(
+        { axis: 'z', x: -3.5, z: 5, direction: 1, cruiseSpeed: 10 },
+        [lead, { axis: 'z', x: -3.5, z: 5, direction: 1, cruiseSpeed: 10 }]
+      );
+      return { followingSpeed, clearLaneSpeed, stoppedGapSpeed, finite: Number.isFinite(followingSpeed) };
     },
     testVehicleBraking() {
       const forwardTest = { speed: -8, accel: 20, brake: 34, maxSpeed: 30 };
