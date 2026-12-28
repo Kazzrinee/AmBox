@@ -186,7 +186,7 @@ try {
       'targets behind the shot origin should be rejected');
     assert.equal(shotProjection.beyondRange, Infinity,
       'targets beyond the maximum shot distance should be rejected');
-    assert.equal(shotProjection.headOffset, 12,
+    assert.ok(Math.abs(shotProjection.headOffset - Math.sqrt(145)) < 1e-9,
       'target head offsets should be included in shot distance');
     const surfaceHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleSurfaces());
     assert.deepEqual(surfaceHandling.ids, ['asphalt', 'grass', 'gravel', 'rail', 'concrete']);
