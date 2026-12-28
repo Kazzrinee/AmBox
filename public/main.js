@@ -2386,6 +2386,30 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const rightLoad = getVehicleSuspensionTarget({ front: true, side: 1 }, 0, 18);
       return { lowSpeedTraction, highSpeedTraction, highGripTraction, frontLoad, rearLoad, leftLoad, rightLoad };
     },
+    testVehicleSurfaces() {
+      const asphalt = getVehicleSurfaceAt(0, 0, 'hillside');
+      const grass = getVehicleSurfaceAt(40, 40, 'hillside');
+      const gravel = getVehicleSurfaceAt(40, 40, 'railway');
+      const rail = getVehicleSurfaceAt(0, 26, 'railway');
+      const concrete = getVehicleSurfaceAt(40, 40, 'downtown');
+      const asphaltCar = { speed: 0, accel: 20, brake: 34, maxSpeed: 30 };
+      const grassCar = { speed: 0, accel: 20, brake: 34, maxSpeed: 30 };
+      applyVehicleThrottle(asphaltCar, 1, 0.1, asphalt);
+      applyVehicleThrottle(grassCar, 1, 0.1, grass);
+      const asphaltCoast = applyVehicleThrottle({ speed: 20, accel: 20, brake: 34, maxSpeed: 30 }, 0, 0.1, asphalt);
+      const grassCoast = applyVehicleThrottle({ speed: 20, accel: 20, brake: 34, maxSpeed: 30 }, 0, 0.1, grass);
+      const railTraction = getVehicleTractionFactor({ speed: 30, maxSpeed: 30, grip: 1, steer: 1 }, rail);
+      const asphaltTraction = getVehicleTractionFactor({ speed: 30, maxSpeed: 30, grip: 1, steer: 1 }, asphalt);
+      return {
+        ids: [asphalt.id, grass.id, gravel.id, rail.id, concrete.id],
+        asphaltLaunch: asphaltCar.speed,
+        grassLaunch: grassCar.speed,
+        asphaltCoast,
+        grassCoast,
+        railTraction,
+        asphaltTraction
+      };
+    },
   };
 }
 
@@ -2895,26 +2919,57 @@ function exitVehicle() {
 const vehicleForwardScratch = new THREE.Vector3();
 const vehicleSeatOffsetScratch = new THREE.Vector3();
 
-function applyVehicleThrottle(v, throttle, dt) {
+const VEHICLE_SURFACES = {
+  asphalt: { id: 'asphalt', grip: 1.0, acceleration: 1.0, braking: 1.0, coast: 0.965 },
+  grass: { id: 'grass', grip: 0.7, acceleration: 0.78, braking: 0.76, coast: 0.94 },
+  gravel: { id: 'gravel', grip: 0.8, acceleration: 0.86, braking: 0.84, coast: 0.948 },
+  rail: { id: 'rail', grip: 0.58, acceleration: 0.74, braking: 0.66, coast: 0.925 },
+  concrete: { id: 'concrete', grip: 0.93, acceleration: 0.96, braking: 0.94, coast: 0.96 }
+};
+
+function getVehicleSurfaceAt(x, z, mapId = worldConfig.mapId || 'hillside') {
+  const absX = Math.abs(x);
+  const absZ = Math.abs(z);
+  if (mapId === 'railway' && absX <= 7 && Math.abs(z - 26) <= 2.6) {
+    return VEHICLE_SURFACES.rail;
+  }
+
+  const roadHalfWidth = mapId === 'downtown' ? 7 : (mapId === 'railway' ? 6 : 5);
+  const roadLength = mapId === 'hillside' ? 180 : 200;
+  const onRoad = (absX <= roadHalfWidth && absZ <= roadLength)
+    || (absZ <= roadHalfWidth && absX <= roadLength);
+  if (onRoad) return VEHICLE_SURFACES.asphalt;
+
+  if (mapId === 'downtown') return VEHICLE_SURFACES.concrete;
+  if (mapId === 'railway') return VEHICLE_SURFACES.gravel;
+  return VEHICLE_SURFACES.grass;
+}
+
+function applyVehicleThrottle(v, throttle, dt, surface = VEHICLE_SURFACES.asphalt) {
+  const acceleration = v.accel * surface.acceleration;
+  const braking = v.brake * surface.braking;
   if (throttle > 0.05) {
-    if (v.speed < 0) v.speed = Math.min(0, v.speed + v.brake * dt * throttle);
-    else v.speed += v.accel * dt * throttle;
+    if (v.speed < 0) v.speed = Math.min(0, v.speed + braking * dt * throttle);
+    else v.speed += acceleration * dt * throttle;
   } else if (throttle < -0.05) {
-    if (v.speed > 0) v.speed = Math.max(0, v.speed + v.brake * dt * throttle);
-    else v.speed += v.accel * 0.62 * dt * throttle;
+    if (v.speed > 0) v.speed = Math.max(0, v.speed + braking * dt * throttle);
+    else v.speed += acceleration * 0.62 * dt * throttle;
   } else {
-    v.speed *= Math.pow(0.965, dt * 60);
+    v.speed *= Math.pow(surface.coast, dt * 60);
   }
   v.speed = clamp(v.speed, -v.maxSpeed * 0.45, v.maxSpeed);
   return v.speed;
 }
 
-function getVehicleTractionFactor(v) {
+function getVehicleTractionFactor(v, surface = getVehicleSurfaceAt(
+  v.group?.position?.x ?? 0,
+  v.group?.position?.z ?? 0
+)) {
   const speedRatio = clamp(Math.abs(v.speed) / Math.max(1, v.maxSpeed), 0, 1);
   const lateralDemand = Math.abs(v.steer ?? 0) * speedRatio * speedRatio;
-  const gripCapacity = Math.max(0.1, v.grip ?? 1) * 0.62;
+  const gripCapacity = Math.max(0.1, v.grip ?? 1) * surface.grip * 0.62;
   const slipDemand = Math.max(0, lateralDemand - gripCapacity);
-  return clamp(1 - slipDemand * 0.62, 0.72, 1);
+  return clamp(1 - slipDemand * 0.62, 0.55, 1);
 }
 
 function getVehicleSuspensionTarget(wheel, longitudinalAcceleration, lateralAcceleration) {
@@ -2923,10 +2978,13 @@ function getVehicleSuspensionTarget(wheel, longitudinalAcceleration, lateralAcce
   return (wheel.front ? -pitchLoad : pitchLoad) + wheel.side * rollLoad;
 }
 
-function getVehicleSteeringAuthority(v) {
+function getVehicleSteeringAuthority(v, surface = getVehicleSurfaceAt(
+  v.group?.position?.x ?? 0,
+  v.group?.position?.z ?? 0
+)) {
   const speedRatio = clamp(Math.abs(v.speed) / Math.max(1, v.maxSpeed), 0, 1);
   const speedAuthority = 1 - speedRatio * 0.38;
-  return clamp(speedAuthority * (v.grip ?? 1) * getVehicleTractionFactor(v), 0.45, 1.12);
+  return clamp(speedAuthority * (v.grip ?? 1) * getVehicleTractionFactor(v, surface), 0.35, 1.12);
 }
 
 function updateVehicle(dt) {
@@ -2940,8 +2998,10 @@ function updateVehicle(dt) {
     else if (keys['a']) steerIn = -1;
   }
 
+  const surface = getVehicleSurfaceAt(v.group.position.x, v.group.position.z);
+  v.surfaceId = surface.id;
   const previousSpeed = v.speed;
-  applyVehicleThrottle(v, fwd, dt);
+  applyVehicleThrottle(v, fwd, dt, surface);
   v.longitudinalAcceleration = dt > 0.0001
     ? clamp((v.speed - previousSpeed) / dt, -35, 35)
     : 0;
@@ -2950,7 +3010,7 @@ function updateVehicle(dt) {
 
   if (Math.abs(v.speed) > 0.4) {
     const dir = v.speed > 0 ? 1 : -1;
-    v.group.rotation.y -= v.steer * v.rotSpeed * dt * dir * Math.min(1, Math.abs(v.speed) / 6) * getVehicleSteeringAuthority(v);
+    v.group.rotation.y -= v.steer * v.rotSpeed * dt * dir * Math.min(1, Math.abs(v.speed) / 6) * getVehicleSteeringAuthority(v, surface);
   }
 
   vehicleForwardScratch.set(0, 0, 1).applyQuaternion(v.group.quaternion);
