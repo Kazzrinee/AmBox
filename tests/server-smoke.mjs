@@ -352,8 +352,8 @@ try {
   await replacementJoined;
 
   const hostile = await connect(url); sockets.push(hostile);
-  const payloadEvents = ['authenticateProfile', 'registerProfile', 'loginProfile', 'fetchProfile', 'saveProfile',
-    'lookupFriend', 'watchFriend', 'inviteFriend', 'createWorld', 'updateWorld', 'deleteWorld', 'joinWorld',
+  const payloadEvents = ['authenticateProfile', 'registerProfile', 'loginProfile', 'resumeProfile', 'logoutProfile',
+    'fetchProfile', 'saveProfile', 'lookupFriend', 'watchFriend', 'inviteFriend', 'createWorld', 'updateWorld', 'deleteWorld', 'joinWorld',
     'sendRoomMessage', 'requestRoomChatHistory',
     'setCharacter', 'setCarModel', 'move', 'shoot', 'useAbility', 'hit'];
   const unprintable = { toString: null, valueOf: null };
