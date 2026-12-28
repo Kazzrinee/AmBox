@@ -236,6 +236,15 @@ try {
     assert.equal(downtownInterior.doorwayGap, true, 'cafe interior should retain a clear exit doorway');
     assert.equal(downtownInterior.reservedCafeLot, true, 'cafe should reserve its deterministic exterior lot');
     assert.equal(downtownInterior.finite, true, 'cafe interior collision bounds should remain finite');
+    assert.equal(downtownInterior.doorConfigured, true, 'Downtown cafe should register its map-specific entrance');
+    const downtownInteriorAvailability = await page.evaluate(() => window.__AMBOX_TEST__.testMapInteriorAvailability());
+    assert.equal(downtownInteriorAvailability.mapId, 'downtown');
+    assert.equal(downtownInteriorAvailability.built, true);
+    assert.equal(downtownInteriorAvailability.doorMatchesMap, true);
+    assert.equal(downtownInteriorAvailability.colliderBoundsFinite, true);
+    assert.equal(downtownInteriorAvailability.doorClear, true, 'Downtown entrance should remain clear');
+    const downtownInteriorInteraction = await page.evaluate(() => window.__AMBOX_TEST__.testMapInteriorInteraction());
+    assert.equal(downtownInteriorInteraction.works, true, 'Downtown interior should support enter and exit');
 
     const downtownBuildingCollision = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownBuildingCollision());
     assert.equal(downtownBuildingCollision.blockedInside, true, 'building collision should block the building footprint');
@@ -387,6 +396,34 @@ try {
       return style.visibility === 'hidden' && style.pointerEvents === 'none';
     }), true, 'game canvas should stop intercepting input after returning to the menu');
     assert.deepEqual(pageErrors, [], 'desktop flow should not produce uncaught page errors');
+    await page.close();
+  }
+
+
+  for (const [mapId, expectedName] of [
+    ['hillside', 'Hillside Corner Store'],
+    ['railway', 'Railway Station Shop']
+  ]) {
+    const { page, pageErrors } = await openGame();
+    await page.locator('[data-tab="worlds"]').click();
+    await page.locator('.map-card[data-map="' + mapId + '"]').click();
+    await page.locator('[data-tab="play"]').click();
+    await page.locator('#btn-solo').click();
+    await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
+    const availability = await page.evaluate(() => window.__AMBOX_TEST__.testMapInteriorAvailability());
+    assert.equal(availability.mapId, mapId, mapId + ' should load the selected map');
+    assert.equal(availability.built, true, mapId + ' should build its enterable landmark');
+    assert.equal(availability.initiallyHidden, true, mapId + ' interior should stay hidden until entered');
+    assert.equal(availability.doorMatchesMap, true, mapId + ' entrance should be registered to the active map');
+    assert.equal(availability.doorFinite, true, mapId + ' entrance coordinates should be finite');
+    assert.equal(availability.colliderBoundsFinite, true, mapId + ' interior collision bounds should be finite');
+    assert.equal(availability.exteriorColliderCount, 5, mapId + ' should have five exterior wall collision segments');
+    assert.equal(availability.doorClear, true, mapId + ' should keep its entrance gap clear');
+    assert.equal(availability.sideWallBlocked, true, mapId + ' should block walking through exterior side walls');
+    assert.equal(availability.name, expectedName, mapId + ' should show its own landmark identity');
+    const interaction = await page.evaluate(() => window.__AMBOX_TEST__.testMapInteriorInteraction());
+    assert.equal(interaction.works, true, mapId + ' should support entering and exiting its interior');
+    assert.deepEqual(pageErrors, [], mapId + ' should not produce uncaught page errors');
     await page.close();
   }
 
