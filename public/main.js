@@ -8750,6 +8750,7 @@ function startGame(selectedMode) {
 
   updateHUD();
   updateAccountUI();
+  if (mode === 'online' && currentRoomInfo && socket?.connected) setRoomChatAvailability(true);
 }
 
 function syncSelectedMode(modeId, options = {}) {
