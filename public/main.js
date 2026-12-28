@@ -7361,6 +7361,7 @@ function updateHUD() {
     const foundCount = (discoveries[worldConfig.mapId] || []).length;
     discoveryBar.textContent = 'Eksplorasi ' + foundCount + '/' + DISCOVERY_OFFSETS.length;
     discoveryBar.classList.toggle('complete', foundCount === DISCOVERY_OFFSETS.length);
+    discoveryBar.classList.toggle('hidden', !gameStarted || mode !== 'local');
   }
 
   const courierBar = $('courier-bar');
