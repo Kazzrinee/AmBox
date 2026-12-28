@@ -4,7 +4,7 @@ import { Server } from 'socket.io';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(process.env.AMBOX_DATA_DIR || __dirname);
@@ -71,9 +71,41 @@ function verifyPassword(password, stored) {
   const expectedBuffer = Buffer.from(expected, 'hex');
   return actual.length === expectedBuffer.length && timingSafeEqual(actual, expectedBuffer);
 }
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_PROFILE_SESSIONS = 5;
+
+function hashSessionToken(token) {
+  return createHash('sha256').update(String(token)).digest('hex');
+}
+function issueSession(profile, now = Date.now()) {
+  const token = randomBytes(32).toString('base64url');
+  const existing = Array.isArray(profile.sessions)
+    ? profile.sessions.filter(session =>
+      session && typeof session.tokenHash === 'string'
+      && /^[a-f0-9]{64}$/.test(session.tokenHash)
+      && Number.isFinite(session.expiresAt) && session.expiresAt > now
+    ).slice(-(MAX_PROFILE_SESSIONS - 1))
+    : [];
+  profile.sessions = [...existing, {
+    tokenHash: hashSessionToken(token),
+    createdAt: now,
+    expiresAt: now + SESSION_TTL_MS
+  }];
+  return token;
+}
+function findValidSession(profile, token, now = Date.now()) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  const expected = Buffer.from(hashSessionToken(token), 'hex');
+  if (!Array.isArray(profile?.sessions)) return null;
+  return profile.sessions.find(session => {
+    if (!session || !Number.isFinite(session.expiresAt) || session.expiresAt <= now) return false;
+    const stored = Buffer.from(String(session.tokenHash || ''), 'hex');
+    return stored.length === expected.length && timingSafeEqual(stored, expected);
+  }) || null;
+}
 function publicProfile(profile) {
   if (!profile) return null;
-  const { password, passwordHash, ...safe } = profile;
+  const { password, passwordHash, sessions, ...safe } = profile;
   return safe;
 }
 function writeJsonAtomic(file, value) {
@@ -379,6 +411,7 @@ io.on('connection', (socket) => {
     carModel: qCar,
     roomCode: null,
     accountKey: null,
+    sessionTokenHash: null,
     lastMoveAt: 0,
     lastWorldCreateAt: 0,
     lastJoinAt: 0,
@@ -415,12 +448,43 @@ io.on('connection', (socket) => {
   socket.emit('roomsList', publicRoomList());
   socket.emit('worldsList', publicRoomList());
   // ================= PROFIL AKUN =================
-  function attachProfile(key, profile) {
+  function attachProfile(key, profile, sessionToken) {
     const p = players.get(socket.id);
-    if (p) { p.name = profile.username; p.code = profile.code || null; p.accountKey = key; }
+    if (p) {
+      if (p.code && p.code !== profile.code && codeToSocket.get(p.code) === socket.id) {
+        codeToSocket.delete(p.code);
+        sendFriendStatus(p.code, { username: p.name, online: false, roomCode: null });
+      }
+      p.name = profile.username;
+      p.code = profile.code || null;
+      p.accountKey = key;
+      p.sessionTokenHash = hashSessionToken(sessionToken);
+    }
     if (profile.code) codeToSocket.set(profile.code, socket.id);
   }
-  function emitProfile(key, eventName) { socket.emit(eventName || 'profileLoaded', publicProfile(profiles[key])); broadcastPresence(); }
+  function emitProfile(key, eventName, sessionToken = null) {
+    const payload = publicProfile(profiles[key]);
+    if (sessionToken) payload.sessionToken = sessionToken;
+    socket.emit(eventName || 'profileLoaded', payload);
+    broadcastPresence();
+  }
+  function completeProfileAuthentication(key, profile, eventName) {
+    const previousSessions = Array.isArray(profile.sessions)
+      ? profile.sessions.map(session => ({ ...session }))
+      : null;
+    const sessionToken = issueSession(profile);
+    if (!saveProfiles()) {
+      if (previousSessions) profile.sessions = previousSessions;
+      else delete profile.sessions;
+      socket.emit('profileError', 'Profil gagal disimpan. Periksa penyimpanan server lalu coba lagi.');
+      return false;
+    }
+    attachProfile(key, profile, sessionToken);
+    emitProfile(key, eventName, sessionToken);
+    return true;
+  }
+
+  // Backward-compatible migration endpoint for accounts created by older local-only builds.
   on('authenticateProfile', ({ username, password, code } = {}) => {
     if (profilesLoadError) return socket.emit('profileError', 'Penyimpanan profil bermasalah; data tidak diubah.');
     const uname = String(username || '').trim();
@@ -428,6 +492,7 @@ io.on('connection', (socket) => {
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
     if (pass.length < 3 || pass.length > 128) return socket.emit('profileError', 'Password tidak valid');
     const key = uname.toLowerCase();
+    const wasNew = !hasProfile(key);
     let profile = hasProfile(key) ? profiles[key] : null;
     if (profile) {
       if (!verifyPassword(pass, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Password salah');
@@ -435,20 +500,38 @@ io.on('connection', (socket) => {
       delete profile.passwordHash;
     } else {
       const ucode = String(code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
-      profile = profiles[key] = { username: uname, password: hashPassword(pass), code: ucode || ('AMB-' + genServerCode().slice(0, 4)), money: 500, kills: 0, level: 1, unlockedWeapons: ['pistol'], unlockedCars: ['e30', 'supra', 'hellcat'], character: qChar, carModel: qCar, speedMultiplier: 1, maxHp: 100, updatedAt: Date.now() };
+      profile = profiles[key] = {
+        username: uname, password: hashPassword(pass),
+        code: ucode || ('AMB-' + genServerCode().slice(0, 4)),
+        money: 500, kills: 0, level: 1,
+        unlockedWeapons: ['pistol'], unlockedCars: ['e30', 'supra', 'hellcat'],
+        character: qChar, carModel: qCar, speedMultiplier: 1, maxHp: 100,
+        updatedAt: Date.now()
+      };
     }
-    attachProfile(key, profile); saveProfiles(); emitProfile(key, 'profileLoaded');
+    if (!completeProfileAuthentication(key, profile, 'profileLoaded') && wasNew) delete profiles[key];
   });
+
   on('registerProfile', ({ username, password, code } = {}) => {
     if (profilesLoadError) return socket.emit('profileError', 'Penyimpanan profil bermasalah; data tidak diubah.');
-    const uname = String(username || '').trim(); const pass = String(password || '');
+    const uname = String(username || '').trim();
+    const pass = String(password || '');
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
     if (pass.length < 3 || pass.length > 128) return socket.emit('profileError', 'Password tidak valid');
-    const key = uname.toLowerCase(); if (hasProfile(key)) return socket.emit('profileError', 'Username sudah dipakai');
+    const key = uname.toLowerCase();
+    if (hasProfile(key)) return socket.emit('profileError', 'Username sudah dipakai');
     const ucode = String(code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
-    profiles[key] = { username: uname, password: hashPassword(pass), code: ucode || ('AMB-' + genServerCode().slice(0, 4)), money: 500, kills: 0, level: 1, unlockedWeapons: ['pistol'], unlockedCars: ['e30', 'supra', 'hellcat'], character: qChar, carModel: qCar, speedMultiplier: 1, maxHp: 100, updatedAt: Date.now() };
-    attachProfile(key, profiles[key]); saveProfiles(); emitProfile(key, 'profileSaved');
+    const profile = profiles[key] = {
+      username: uname, password: hashPassword(pass),
+      code: ucode || ('AMB-' + genServerCode().slice(0, 4)),
+      money: 500, kills: 0, level: 1,
+      unlockedWeapons: ['pistol'], unlockedCars: ['e30', 'supra', 'hellcat'],
+      character: qChar, carModel: qCar, speedMultiplier: 1, maxHp: 100,
+      updatedAt: Date.now()
+    };
+    if (!completeProfileAuthentication(key, profile, 'profileSaved')) delete profiles[key];
   });
+
   on('loginProfile', ({ username, password } = {}) => {
     if (profilesLoadError) return socket.emit('profileError', 'Penyimpanan profil bermasalah; data tidak diubah.');
     const uname = String(username || '').trim();
@@ -458,33 +541,95 @@ io.on('connection', (socket) => {
     }
     const key = uname.toLowerCase();
     const profile = hasProfile(key) ? profiles[key] : null;
-    if (!profile || !verifyPassword(pass, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Akun atau password salah');
+    if (!profile || !verifyPassword(pass, profile.password || profile.passwordHash || '')) {
+      return socket.emit('profileError', 'Akun atau password salah');
+    }
     if (!String(profile.password || '').startsWith('scrypt:')) profile.password = hashPassword(pass);
-    delete profile.passwordHash; attachProfile(key, profile); saveProfiles(); emitProfile(key, 'profileLoaded');
+    delete profile.passwordHash;
+    completeProfileAuthentication(key, profile, 'profileLoaded');
   });
+
+  on('resumeProfile', ({ username, sessionToken } = {}) => {
+    if (profilesLoadError) return socket.emit('profileError', 'Penyimpanan profil bermasalah; data tidak diubah.');
+    const key = String(username || '').trim().toLowerCase();
+    const profile = hasProfile(key) ? profiles[key] : null;
+    if (!profile || !findValidSession(profile, sessionToken)) {
+      return socket.emit('profileError', 'Sesi berakhir atau tidak valid. Silakan login kembali.');
+    }
+    attachProfile(key, profile, sessionToken);
+    emitProfile(key, 'profileLoaded', sessionToken);
+  });
+
+  on('logoutProfile', () => {
+    const player = players.get(socket.id);
+    if (!player?.accountKey) {
+      socket.emit('logoutComplete', { ok: true });
+      return;
+    }
+    const key = player.accountKey;
+    const profile = profiles[key];
+    const previousSessions = Array.isArray(profile?.sessions)
+      ? profile.sessions.map(session => ({ ...session }))
+      : null;
+    if (profile && player.sessionTokenHash) {
+      profile.sessions = (profile.sessions || []).filter(session => session.tokenHash !== player.sessionTokenHash);
+      if (!saveProfiles()) {
+        if (previousSessions) profile.sessions = previousSessions;
+        return socket.emit('profileError', 'Logout gagal disimpan. Coba lagi.');
+      }
+    }
+    if (player.code && codeToSocket.get(player.code) === socket.id) {
+      codeToSocket.delete(player.code);
+      sendFriendStatus(player.code, { username: player.name, online: false, roomCode: null });
+    }
+    removeFriendWatchers(socket.id);
+    player.name = 'Player';
+    player.code = null;
+    player.accountKey = null;
+    player.sessionTokenHash = null;
+    socket.emit('logoutComplete', { ok: true });
+    broadcastPresence();
+  });
+
   on('fetchProfile', ({ username } = {}) => {
     const key = String(username || '').trim().toLowerCase();
-    if (players.get(socket.id)?.accountKey !== key || !hasProfile(key)) return socket.emit('profileError', 'Silakan login untuk memuat profil');
+    if (players.get(socket.id)?.accountKey !== key || !hasProfile(key)) {
+      return socket.emit('profileError', 'Silakan login untuk memuat profil');
+    }
     emitProfile(key, 'profileLoaded');
   });
+
   on('saveProfile', (data = {}) => {
     if (profilesLoadError) return socket.emit('profileError', 'Penyimpanan profil bermasalah; data tidak diubah.');
     const key = String(data.username || '').trim().toLowerCase();
-    if (!key || players.get(socket.id)?.accountKey !== key || !hasProfile(key)) return socket.emit('profileError', 'Sesi akun tidak valid');
-    const p = profiles[key];
-    p.money = Math.max(0, Math.min(999999999, Number(data.money) || 0)); p.kills = Math.max(0, Math.min(999999999, Number(data.kills) || 0)); p.level = Math.max(1, Math.min(9999, Number(data.level) || 1));
-    p.unlockedWeapons = Array.isArray(data.unlockedWeapons) ? data.unlockedWeapons.slice(0, 12).map(String) : (p.unlockedWeapons || ['pistol']);
-    p.unlockedCars = Array.isArray(data.unlockedCars)
+    if (!key || players.get(socket.id)?.accountKey !== key || !hasProfile(key)) {
+      return socket.emit('profileError', 'Sesi akun tidak valid');
+    }
+    const profile = profiles[key];
+    const previous = JSON.parse(JSON.stringify(profile));
+    profile.money = Math.max(0, Math.min(999999999, Number(data.money) || 0));
+    profile.kills = Math.max(0, Math.min(999999999, Number(data.kills) || 0));
+    profile.level = Math.max(1, Math.min(9999, Number(data.level) || 1));
+    profile.unlockedWeapons = Array.isArray(data.unlockedWeapons)
+      ? data.unlockedWeapons.slice(0, 12).map(String)
+      : (profile.unlockedWeapons || ['pistol']);
+    profile.unlockedCars = Array.isArray(data.unlockedCars)
       ? [...new Set(data.unlockedCars.filter(id => typeof id === 'string' && VALID_CAR_MODEL_IDS.has(id)))].slice(0, 12)
-      : (Array.isArray(p.unlockedCars) ? p.unlockedCars.filter(id => VALID_CAR_MODEL_IDS.has(id)) : ['e30', 'supra', 'hellcat']);
+      : (Array.isArray(profile.unlockedCars) ? profile.unlockedCars.filter(id => VALID_CAR_MODEL_IDS.has(id)) : ['e30', 'supra', 'hellcat']);
     const requestedCharacter = String(data.character || '');
     const requestedCarModel = String(data.carModel || '');
-    p.character = VALID_CHARACTER_IDS.has(requestedCharacter)
-      ? requestedCharacter : (VALID_CHARACTER_IDS.has(p.character) ? p.character : 'ghost');
-    p.carModel = VALID_CAR_MODEL_IDS.has(requestedCarModel)
-      ? requestedCarModel : (VALID_CAR_MODEL_IDS.has(p.carModel) ? p.carModel : 'e30');
-    p.speedMultiplier = Math.max(0.5, Math.min(3, Number(data.speedMultiplier) || 1)); p.maxHp = Math.max(1, Math.min(500, Number(data.maxHp) || 100)); p.updatedAt = Date.now();
-    saveProfiles(); socket.emit('profileSaved', publicProfile(p));
+    profile.character = VALID_CHARACTER_IDS.has(requestedCharacter)
+      ? requestedCharacter : (VALID_CHARACTER_IDS.has(profile.character) ? profile.character : 'ghost');
+    profile.carModel = VALID_CAR_MODEL_IDS.has(requestedCarModel)
+      ? requestedCarModel : (VALID_CAR_MODEL_IDS.has(profile.carModel) ? profile.carModel : 'e30');
+    profile.speedMultiplier = Math.max(0.5, Math.min(3, Number(data.speedMultiplier) || 1));
+    profile.maxHp = Math.max(1, Math.min(500, Number(data.maxHp) || 100));
+    profile.updatedAt = Date.now();
+    if (!saveProfiles()) {
+      profiles[key] = previous;
+      return socket.emit('profileError', 'Profil gagal disimpan. Perubahan tidak diterapkan.');
+    }
+    socket.emit('profileSaved', publicProfile(profile));
   });
   // ================= TEMAN =================
   on('lookupFriend', ({ code }) => {
