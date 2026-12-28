@@ -282,7 +282,7 @@ function moveSocketToRoom(socket, roomCode) {
   if (!activeRooms.has(roomCode)) activeRooms.set(roomCode, new Set());
   activeRooms.get(roomCode).add(socket.id);
   p.roomCode = roomCode;
-  p.x = 0; p.y = 0; p.z = 0; p.yaw = 0;
+  p.x = 0; p.y = 0; p.z = 0; p.yaw = 0; p.lastMoveAt = 0;
   socket.join(roomCode);
 
   const world = worlds[roomCode];
@@ -313,6 +313,30 @@ const isPlainObject = value => {
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 };
+
+function validatePlayerMove(player, data, now = Date.now()) {
+  if (!player || !isPlainObject(data)) return null;
+  if (!['x', 'y', 'z', 'yaw'].every(key => typeof data[key] === 'number' && Number.isFinite(data[key]))) return null;
+  if (typeof data.inVehicle !== 'boolean') return null;
+  if (data.carModel !== undefined && (typeof data.carModel !== 'string' || !VALID_CAR_MODEL_IDS.has(data.carModel))) return null;
+  if (Math.abs(data.x) > 500 || Math.abs(data.z) > 500 || data.y < -5 || data.y > 100) return null;
+
+  const hasPreviousMove = player.lastMoveAt > 0;
+  const elapsed = hasPreviousMove
+    ? Math.min(0.5, Math.max(0, (now - player.lastMoveAt) / 1000))
+    : 0;
+  const maxPlanarStep = hasPreviousMove ? Math.min(60, 8 + elapsed * 110) : 20;
+  const maxVerticalStep = hasPreviousMove ? Math.min(15, 3 + elapsed * 30) : 5;
+  if (Math.hypot(data.x - player.x, data.z - player.z) > maxPlanarStep
+    || Math.abs(data.y - player.y) > maxVerticalStep) return null;
+
+  return {
+    x: data.x, y: data.y, z: data.z,
+    yaw: Math.atan2(Math.sin(data.yaw), Math.cos(data.yaw)),
+    inVehicle: data.inVehicle,
+    carModel: data.carModel || player.carModel
+  };
+}
 io.on('connection', (socket) => {
   const qName = String(socket.handshake.query.name || 'Player').slice(0, 16);
   const requestedCharacter = String(socket.handshake.query.character || 'ghost');
@@ -620,12 +644,18 @@ io.on('connection', (socket) => {
   on('move', (data = {}) => {
     const p = players.get(socket.id);
     if (!p) return;
-    const now = Date.now(); if (now - p.lastMoveAt < 25) return; p.lastMoveAt = now;
-    const finite = (v, min, max) => Number.isFinite(Number(v)) ? Math.max(min, Math.min(max, Number(v))) : 0;
-    p.x = finite(data.x, -100000, 100000); p.y = finite(data.y, -10000, 10000); p.z = finite(data.z, -100000, 100000); p.yaw = finite(data.yaw, -Math.PI * 100, Math.PI * 100);
-    p.inVehicle = !!data.inVehicle;
-    if (['e30', 'supra', 'hellcat'].includes(data.carModel)) p.carModel = data.carModel;
-    if (p.roomCode) socket.to(p.roomCode).emit('playerMove', [socket.id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, inVehicle: p.inVehicle, carModel: p.carModel }]);
+    const now = Date.now();
+    if (now - p.lastMoveAt < 25) return;
+    const movement = validatePlayerMove(p, data, now);
+    if (!movement) return;
+    p.lastMoveAt = now;
+    p.x = movement.x; p.y = movement.y; p.z = movement.z; p.yaw = movement.yaw;
+    p.inVehicle = movement.inVehicle;
+    p.carModel = movement.carModel;
+    if (p.roomCode) socket.to(p.roomCode).emit('playerMove', [socket.id, {
+      x: p.x, y: p.y, z: p.z, yaw: p.yaw,
+      inVehicle: p.inVehicle, carModel: p.carModel
+    }]);
   });
 
   on('shoot', (data = {}) => {

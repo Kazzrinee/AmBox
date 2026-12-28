@@ -34,6 +34,20 @@ async function connect(url) {
   return socket;
 }
 
+function expectNoEvent(socket, event, timeoutMs = 180) {
+  return new Promise(resolve => {
+    const onEvent = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      socket.off(event, onEvent);
+      resolve(true);
+    }, timeoutMs);
+    socket.once(event, onEvent);
+  });
+}
+
 const port = await reservePort();
 const dataDir = await mkdtemp(path.join(os.tmpdir(), 'ambox-room-capacity-'));
 await writeFile(path.join(dataDir, 'ambox_profiles.json'), JSON.stringify({
@@ -142,6 +156,27 @@ try {
   const guestJoined = once(guest, 'roomJoined');
   guest.emit('joinWorld', { code: world.code });
   await guestJoined;
+
+  const validMove = once(host, 'playerMove');
+  guest.emit('move', { x: 5, y: 0, z: 0, yaw: 0, inVehicle: false, carModel: 'e30' });
+  const [movingPlayerId, validMovePayload] = await validMove;
+  assert.equal(movingPlayerId, guest.id);
+  assert.equal(validMovePayload.x, 5, 'server should relay a valid nearby player position');
+
+  await new Promise(resolve => setTimeout(resolve, 40));
+  const teleportRejected = expectNoEvent(host, 'playerMove');
+  guest.emit('move', { x: 120, y: 0, z: 0, yaw: 0, inVehicle: false, carModel: 'e30' });
+  assert.equal(await teleportRejected, true, 'server should reject implausible position jumps');
+
+  const boundsRejected = expectNoEvent(host, 'playerMove');
+  guest.emit('move', { x: 700, y: 0, z: 0, yaw: 0, inVehicle: false, carModel: 'e30' });
+  assert.equal(await boundsRejected, true, 'server should reject positions outside world bounds');
+
+  const recoveredMove = once(host, 'playerMove');
+  guest.emit('move', { x: 7, y: 0, z: 0, yaw: Math.PI * 101, inVehicle: false });
+  const [, recoveredPayload] = await recoveredMove;
+  assert.equal(recoveredPayload.x, 7, 'valid movement should resume after rejected payloads');
+  assert.equal(Math.abs(recoveredPayload.yaw) <= Math.PI, true, 'server should normalize large finite yaw values');
 
   const fullGuest = await connect(url); sockets.push(fullGuest);
   const fullError = once(fullGuest, 'joinError');
