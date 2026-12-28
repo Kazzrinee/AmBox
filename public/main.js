@@ -3189,6 +3189,59 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const reverseLaunch = applyVehicleThrottle(reverseFromRest, -1, 0.1);
       return { forwardAfter, reverseAfter, reverseLaunch };
     },
+    testVehicleExitSafety() {
+      const fakeVehicle = {
+        group: new THREE.Group()
+      };
+      fakeVehicle.group.position.set(0, 0, 0);
+      fakeVehicle.group.rotation.y = 0;
+      const rightSideBlocker = [{ minX: 2.1, maxX: 3.3, minZ: -0.8, maxZ: 0.8 }];
+      const fallback = findSafeVehicleExitPosition(fakeVehicle, rightSideBlocker);
+      const blocked = findSafeVehicleExitPosition(fakeVehicle, [
+        { minX: -10, maxX: 10, minZ: -10, maxZ: 10 }
+      ]);
+
+      const previousVehicle = inVehicle;
+      const previousPosition = localRig?.root.position.clone();
+      const previousVisible = localRig?.root.visible;
+      const previousViewVisible = viewRoot?.visible;
+      const previousVehicleOccupied = fakeVehicle.occupied;
+      const previousSpeed = fakeVehicle.speed;
+      const previousLateralSpeed = fakeVehicle.lateralSpeed;
+      let exitedVisible = false;
+      let exitCompleted = false;
+
+      if (localRig) {
+        fakeVehicle.occupied = true;
+        fakeVehicle.speed = 4;
+        fakeVehicle.lateralSpeed = 1;
+        inVehicle = fakeVehicle;
+        localRig.root.position.set(0, 0, 0);
+        localRig.root.visible = false;
+        if (viewRoot) viewRoot.visible = false;
+        exitCompleted = exitVehicle();
+        exitedVisible = localRig.root.visible;
+      }
+
+      inVehicle = previousVehicle;
+      if (localRig && previousPosition) {
+        localRig.root.position.copy(previousPosition);
+        localRig.root.visible = previousVisible;
+      }
+      if (viewRoot) viewRoot.visible = previousViewVisible;
+      fakeVehicle.occupied = previousVehicleOccupied;
+      fakeVehicle.speed = previousSpeed;
+      fakeVehicle.lateralSpeed = previousLateralSpeed;
+
+      return {
+        fallbackFound: !!fallback,
+        fallbackAvoidsBlockedSide: !!fallback && fallback.x < 0,
+        blockedWhenAllSidesBlocked: blocked === null,
+        exitCompleted,
+        playerVisibleAfterExit: exitedVisible,
+        finite: !!fallback && Number.isFinite(fallback.x) && Number.isFinite(fallback.z)
+      };
+    },
     testVehicleSteering() {
       const lowSpeed = getVehicleSteeringAuthority({ speed: 3, maxSpeed: 30, grip: 1 });
       const highSpeed = getVehicleSteeringAuthority({ speed: 27, maxSpeed: 30, grip: 1 });
@@ -4413,19 +4466,44 @@ function enterVehicle(v) {
   showToast('Masuk: ' + CARS[v.carType].name);
 }
 
+function findSafeVehicleExitPosition(vehicle, colliders = null) {
+  if (!vehicle?.group?.position || !vehicle?.group?.quaternion) return null;
+  const offsets = [
+    [2.7, 0], [-2.7, 0],
+    [0, 3.2], [0, -3.2]
+  ];
+  for (const [offsetX, offsetZ] of offsets) {
+    const candidate = new THREE.Vector3(offsetX, 0, offsetZ)
+      .applyQuaternion(vehicle.group.quaternion)
+      .add(vehicle.group.position);
+    if (!isDowntownBuildingCollision(candidate.x, candidate.z, 0.7, colliders)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 function exitVehicle() {
-  if (!inVehicle) return;
+  if (!inVehicle || !localRig) return false;
   const v = inVehicle;
+  const exitPos = findSafeVehicleExitPosition(v);
+  if (!exitPos) {
+    showToast('Tidak ada ruang aman untuk keluar dari kendaraan');
+    return false;
+  }
+
+  localRig.root.position.set(exitPos.x, 0, exitPos.z);
+  localRig.root.rotation.y = v.group.rotation.y;
+  localRig.root.visible = true;
+  if (viewRoot) viewRoot.visible = !dead;
+  if (localPlayer?.velocity) localPlayer.velocity.set(0, 0, 0);
+
   v.occupied = false;
   v.speed = 0;
   v.lateralSpeed = 0;
-  const exitPos = v.group.position.clone();
-  const side = new THREE.Vector3(2.7, 0, 0).applyQuaternion(v.group.quaternion);
-  exitPos.add(side);
-  localRig.root.position.set(exitPos.x, 0, exitPos.z);
-  localRig.root.visible = false;
-  if (viewRoot) viewRoot.visible = true;
   inVehicle = null;
+  showToast('Keluar dari kendaraan');
+  return true;
 }
 
 const vehicleForwardScratch = new THREE.Vector3();
