@@ -59,6 +59,13 @@ try {
     assert.equal(await page.locator('#menu').isVisible(), true, 'menu should be visible on boot');
     assert.equal(await page.locator('#room-chat-toggle-wrap').isVisible(), false,
       'room chat must stay hidden before joining an online room');
+    const accountStorage = await page.evaluate(() => window.__AMBOX_TEST__.testCurrentUserStorageSanitization());
+    assert.equal(accountStorage.passwordStored, false,
+      'current-user local storage must never persist the password field');
+    assert.equal(accountStorage.tokenStored, true,
+      'current-user local storage should retain the server-issued session token for reconnect');
+    assert.equal(await page.evaluate(() => window.__AMBOX_TEST__.testAccountStorePrototypeSafety()), true,
+      'local account storage should safely retain special usernames without prototype mutation');
     const safeChat = await page.evaluate(() => {
       const count = window.__AMBOX_TEST__.renderRoomChatForTest([{
         senderName: '<img src=x>',

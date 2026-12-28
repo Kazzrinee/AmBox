@@ -142,6 +142,72 @@ try {
     host.emit('loginProfile', { username, password: 'safe-pass-123' });
     assert.equal((await authenticated).username, username, username + ' should authenticate with its real password');
   }
+  const sessionRegistered = once(host, 'profileSaved');
+  host.emit('registerProfile', { username: 'sessiontest', password: 'session-test-password' });
+  const sessionProfile = await sessionRegistered;
+  assert.match(sessionProfile.sessionToken, /^[A-Za-z0-9_-]{43}$/,
+    'successful registration should issue a high-entropy resumable session token');
+
+  const persistedSessionProfiles = JSON.parse(await readFile(path.join(dataDir, 'ambox_profiles.json'), 'utf8'));
+  const persistedSession = persistedSessionProfiles.sessiontest.sessions?.find(session =>
+    session.tokenHash && session.expiresAt > Date.now()
+  );
+  assert.ok(persistedSession, 'server should persist the session record');
+  assert.match(persistedSession.tokenHash, /^[a-f0-9]{64}$/,
+    'server should persist only a SHA-256 digest for each session token');
+  assert.notEqual(persistedSession.tokenHash, sessionProfile.sessionToken,
+    'raw session token must never be written to the profile store');
+  assert.equal(Object.hasOwn(persistedSessionProfiles.sessiontest, 'sessionToken'), false,
+    'session token must not become a public or persisted profile field');
+
+  const sessionClient = await connect(url); sockets.push(sessionClient);
+  const deniedBeforeLogin = once(sessionClient, 'profileError');
+  sessionClient.emit('saveProfile', { username: 'sessiontest', money: 1 });
+  assert.match(await deniedBeforeLogin, /Sesi akun tidak valid/,
+    'profile saves should be denied before a new socket authenticates');
+
+  const freshLoginEvent = once(sessionClient, 'profileLoaded');
+  sessionClient.emit('loginProfile', { username: 'sessiontest', password: 'session-test-password' });
+  const freshSession = await freshLoginEvent;
+  assert.match(freshSession.sessionToken, /^[A-Za-z0-9_-]{43}$/,
+    'a separate device login should receive its own session token');
+  assert.notEqual(freshSession.sessionToken, sessionProfile.sessionToken,
+    'independent logins should not share the same bearer token');
+
+  const resumeClient = await connect(url); sockets.push(resumeClient);
+  const resumedProfileEvent = once(resumeClient, 'profileLoaded');
+  resumeClient.emit('resumeProfile', {
+    username: 'sessiontest',
+    sessionToken: sessionProfile.sessionToken
+  });
+  const resumedProfile = await resumedProfileEvent;
+  assert.equal(resumedProfile.username, 'sessiontest',
+    'a valid server-issued session should restore the authenticated profile');
+  assert.equal(resumedProfile.sessionToken, sessionProfile.sessionToken,
+    'session resume should return the existing token so the client can keep its session');
+
+  const resumedSave = once(resumeClient, 'profileSaved');
+  resumeClient.emit('saveProfile', { username: 'sessiontest', money: 777, kills: 2, level: 3 });
+  assert.equal((await resumedSave).money, 777,
+    'a resumed session should be allowed to persist its own profile');
+  resumeClient.disconnect();
+  sockets.splice(sockets.indexOf(resumeClient), 1);
+
+  const logoutCompleted = once(sessionClient, 'logoutComplete');
+  sessionClient.emit('logoutProfile', {});
+  assert.equal((await logoutCompleted).ok, true, 'logout should revoke the current session');
+  const revokedSession = once(sessionClient, 'profileError');
+  sessionClient.emit('resumeProfile', {
+    username: 'sessiontest',
+    sessionToken: freshSession.sessionToken
+  });
+  assert.match(await revokedSession, /Sesi berakhir atau tidak valid/,
+    'a logged-out token must not restore the account');
+  const revokedWrite = once(sessionClient, 'profileError');
+  sessionClient.emit('saveProfile', { username: 'sessiontest', money: 1 });
+  assert.match(await revokedWrite, /Sesi akun tidak valid|Sesi akun berakhir/,
+    'a revoked token must not keep writing through its existing socket');
+
   const created = once(host, 'worldCreated');
   const hostJoined = once(host, 'roomJoined');
   host.emit('createWorld', { name: 'Capacity Test', maxPlayers: 2, mode: 'explore' });
@@ -169,6 +235,11 @@ try {
   assert.equal(watchedStatus.code, inviteeProfile.code);
   assert.equal(watchedStatus.online, true, 'friend presence should be delivered to an authenticated watcher');
   assert.equal(watchedStatus.roomCode, null, 'friend presence should not invent a room before the friend joins one');
+  const remainingSessionOnline = once(guest, 'friendStatus');
+  guest.emit('watchFriend', { code: sessionProfile.code });
+  const remainingSessionStatus = await remainingSessionOnline;
+  assert.equal(remainingSessionStatus.online, true,
+    'logging out one device session must not hide another active session for the same account');
 
   const friendInvite = once(guest, 'friendInvite');
   host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
@@ -301,8 +372,8 @@ try {
   await replacementJoined;
 
   const hostile = await connect(url); sockets.push(hostile);
-  const payloadEvents = ['authenticateProfile', 'registerProfile', 'loginProfile', 'fetchProfile', 'saveProfile',
-    'lookupFriend', 'watchFriend', 'inviteFriend', 'createWorld', 'updateWorld', 'deleteWorld', 'joinWorld',
+  const payloadEvents = ['authenticateProfile', 'registerProfile', 'loginProfile', 'resumeProfile', 'logoutProfile',
+    'fetchProfile', 'saveProfile', 'lookupFriend', 'watchFriend', 'inviteFriend', 'createWorld', 'updateWorld', 'deleteWorld', 'joinWorld',
     'sendRoomMessage', 'requestRoomChatHistory',
     'setCharacter', 'setCarModel', 'move', 'shoot', 'useAbility', 'hit'];
   const unprintable = { toString: null, valueOf: null };
@@ -366,7 +437,7 @@ try {
     await rm(corruptDir, { recursive: true, force: true });
   }
 
-  console.log('AmBox backend smoke tests passed: room capacity, slot recovery, and corrupt profile preservation.');
+  console.log('AmBox backend smoke tests passed: server sessions, profile auth, room capacity, slot recovery, and corrupt profile preservation.');
 } finally {
   for (const socket of sockets) socket.disconnect();
   server.kill('SIGTERM');

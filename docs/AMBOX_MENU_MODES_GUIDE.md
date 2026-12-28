@@ -56,6 +56,14 @@ The Aktivitas tab is an instruction panel. It does not expose launch buttons bef
 - Friend online status is shared only with authenticated users who have explicitly added/watched that friend code. It is no longer broadcast to every connected player.
 - Abuse reporting and server-side moderation are not available yet. Do not share passwords, personal contact details, or sensitive information in room chat.
 
+## Account sessions
+
+- New account registration and login are confirmed by the backend. The server returns a random session token; the browser uses it to restore the profile after reconnect.
+- The server stores only a SHA-256 digest of the session token, not the raw token. Sessions expire after 30 days and each profile keeps a bounded set of the five most recent sessions.
+- Logout revokes the current session token. A revoked or expired token must be used with a fresh login, not treated as proof of identity.
+- Passwords are not copied into the current-user cache for new sessions. Older locally-created accounts are migrated when the server verifies their legacy password; that account's local cached password is then removed.
+- Registration and login need a connection to the online backend. Local game play remains available when the backend cannot be reached, but account authentication cannot be completed offline.
+
 ## Settings and saved data
 
 Settings are stored in the browser under `ambox_settings_v1`. Values are validated when loaded:
