@@ -2626,7 +2626,17 @@ function shoot() {
 function updateTracersAndParticles(dt) {
   for (let i = tracers.length - 1; i >= 0; i--) {
     tracers[i].life -= dt;
-    if (tracers[i].life <= 0) { scene.remove(tracers[i].mesh); tracers.splice(i, 1); }
+    if (tracers[i].life <= 0) {
+      const mesh = tracers[i].mesh;
+      scene.remove(mesh);
+      mesh.geometry?.dispose();
+      if (Array.isArray(mesh.material)) {
+        for (const material of mesh.material) material?.dispose();
+      } else {
+        mesh.material?.dispose();
+      }
+      tracers.splice(i, 1);
+    }
   }
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
