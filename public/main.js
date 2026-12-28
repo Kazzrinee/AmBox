@@ -729,6 +729,8 @@ let minimapCtx;
 let audioCtx;
 let viewRoot, muzzleFlashMesh, muzzleLight, viewMag, gunGroup;
 let worldGroup;
+const DOWNTOWN_SPATIAL_CHUNK_SIZE = 48;
+let downtownSpatialChunkStats = { buildingChunks: 0, buildingBatches: 0, signChunks: 0, signBatches: 0, maxInstancesPerChunk: 0 };
 let sunLight, hemiLight;
 let lightningTimer = 0;
 let dynamicWorldTime = 8.5;
@@ -1726,6 +1728,7 @@ function buildWorld() {
     disposeWorldObjectResources(child);
     worldGroup.remove(child);
   }
+  downtownSpatialChunkStats = { buildingChunks: 0, buildingBatches: 0, signChunks: 0, signBatches: 0, maxInstancesPerChunk: 0 };
   rng = mulberry32(Number(worldConfig.seed) || 1337);
 
   const mapId = worldConfig.mapId || 'hillside';
@@ -1842,6 +1845,26 @@ function addInstancedHillsideTrees(count) {
   worldGroup.add(trunks, leaves);
 }
 
+function getSpatialChunkKey(x, z, chunkSize = DOWNTOWN_SPATIAL_CHUNK_SIZE) {
+  if (![x, z, chunkSize].every(Number.isFinite) || chunkSize <= 0) return null;
+  return Math.floor(x / chunkSize) + ":" + Math.floor(z / chunkSize);
+}
+
+function groupBySpatialChunk(items, chunkSize = DOWNTOWN_SPATIAL_CHUNK_SIZE) {
+  const chunks = new Map();
+  for (const item of items) {
+    const key = getSpatialChunkKey(item.x, item.z, chunkSize);
+    if (key === null) continue;
+    if (!chunks.has(key)) chunks.set(key, []);
+    chunks.get(key).push(item);
+  }
+  return [...chunks.entries()].sort((a, b) => {
+    const [ax, az] = a[0].split(":").map(Number);
+    const [bx, bz] = b[0].split(":").map(Number);
+    return ax - bx || az - bz;
+  });
+}
+
 function addInstancedBuildingBatches(buildings, textures, materialOptions, includeRoofs = false) {
   if (!buildings.length) return;
 
@@ -1850,44 +1873,66 @@ function addInstancedBuildingBatches(buildings, textures, materialOptions, inclu
 
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const transform = new THREE.Object3D();
+  const useSpatialChunks = worldConfig.mapId === 'downtown';
+  const chunkGroups = groups.map(items => useSpatialChunks
+    ? groupBySpatialChunk(items)
+    : [['all', items]]);
+  const roofItems = [];
 
-  groups.forEach((items, index) => {
-    if (!items.length) {
-      textures[index]?.dispose();
+  chunkGroups.forEach((chunks, textureIndex) => {
+    if (!chunks.length) {
+      textures[textureIndex]?.dispose();
       return;
     }
     const material = new THREE.MeshStandardMaterial({
-      map: textures[index],
+      map: textures[textureIndex],
       ...materialOptions
     });
-    const batch = new THREE.InstancedMesh(geometry, material, items.length);
-    items.forEach((building, instanceIndex) => {
-      transform.position.set(building.x, building.h / 2, building.z);
-      transform.rotation.set(0, 0, 0);
-      transform.scale.set(building.w, building.h, building.d);
-      transform.updateMatrix();
-      batch.setMatrixAt(instanceIndex, transform.matrix);
-    });
-    batch.count = items.length;
-    batch.instanceMatrix.needsUpdate = true;
-    batch.castShadow = true;
-    batch.receiveShadow = true;
-    worldGroup.add(batch);
+    for (const [chunkKey, items] of chunks) {
+      const batch = new THREE.InstancedMesh(geometry, material, items.length);
+      items.forEach((building, instanceIndex) => {
+        transform.position.set(building.x, building.h / 2, building.z);
+        transform.rotation.set(0, 0, 0);
+        transform.scale.set(building.w, building.h, building.d);
+        transform.updateMatrix();
+        batch.setMatrixAt(instanceIndex, transform.matrix);
+      });
+      batch.count = items.length;
+      batch.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      batch.instanceMatrix.needsUpdate = true;
+      batch.castShadow = true;
+      batch.receiveShadow = true;
+      if (useSpatialChunks) {
+        batch.name = 'ambox-building-chunk-' + chunkKey + '-material-' + textureIndex;
+        downtownSpatialChunkStats.buildingChunks++;
+        downtownSpatialChunkStats.buildingBatches++;
+        downtownSpatialChunkStats.maxInstancesPerChunk = Math.max(
+          downtownSpatialChunkStats.maxInstancesPerChunk, items.length
+        );
+      }
+      worldGroup.add(batch);
+      if (includeRoofs) roofItems.push(...items);
+    }
   });
 
-  if (includeRoofs) {
+  if (includeRoofs && roofItems.length) {
     const roofMaterial = new THREE.MeshStandardMaterial({ color: 0x5b6570, roughness: 0.85 });
-    const roofs = new THREE.InstancedMesh(geometry, roofMaterial, buildings.length);
-    buildings.forEach((building, instanceIndex) => {
-      transform.position.set(building.x, building.h + 0.2, building.z);
-      transform.rotation.set(0, 0, 0);
-      transform.scale.set(building.w + 0.8, 0.4, building.d + 0.8);
-      transform.updateMatrix();
-      roofs.setMatrixAt(instanceIndex, transform.matrix);
-    });
-    roofs.count = buildings.length;
-    roofs.instanceMatrix.needsUpdate = true;
-    worldGroup.add(roofs);
+    const roofGroups = useSpatialChunks ? groupBySpatialChunk(roofItems) : [['all', roofItems]];
+    for (const [chunkKey, items] of roofGroups) {
+      const roofs = new THREE.InstancedMesh(geometry, roofMaterial, items.length);
+      items.forEach((building, instanceIndex) => {
+        transform.position.set(building.x, building.h + 0.2, building.z);
+        transform.rotation.set(0, 0, 0);
+        transform.scale.set(building.w + 0.8, 0.4, building.d + 0.8);
+        transform.updateMatrix();
+        roofs.setMatrixAt(instanceIndex, transform.matrix);
+      });
+      roofs.count = items.length;
+      roofs.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      roofs.instanceMatrix.needsUpdate = true;
+      if (useSpatialChunks) roofs.name = 'ambox-roof-chunk-' + chunkKey;
+      worldGroup.add(roofs);
+    }
   }
 }
 
@@ -2048,22 +2093,34 @@ function addInstancedNeonSigns(signs) {
   const colors = [0x00e5ff, 0xff3b7a];
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const transform = new THREE.Object3D();
+  const useSpatialChunks = worldConfig.mapId === 'downtown';
 
   colors.forEach(color => {
-    const items = signs.filter(sign => sign.color === color);
-    if (!items.length) return;
-    const material = new THREE.MeshBasicMaterial({ color });
-    const batch = new THREE.InstancedMesh(geometry, material, items.length);
-    items.forEach((sign, index) => {
-      transform.position.set(sign.x, sign.y, sign.z);
-      transform.rotation.set(0, 0, 0);
-      transform.scale.set(sign.w, 0.6, 0.3);
-      transform.updateMatrix();
-      batch.setMatrixAt(index, transform.matrix);
-    });
-    batch.count = items.length;
-    batch.instanceMatrix.needsUpdate = true;
-    worldGroup.add(batch);
+    const coloredItems = signs.filter(sign => sign.color === color);
+    const chunks = useSpatialChunks
+      ? groupBySpatialChunk(coloredItems)
+      : [['all', coloredItems]];
+    for (const [chunkKey, items] of chunks) {
+      if (!items.length) continue;
+      const material = new THREE.MeshBasicMaterial({ color });
+      const batch = new THREE.InstancedMesh(geometry, material, items.length);
+      items.forEach((sign, index) => {
+        transform.position.set(sign.x, sign.y, sign.z);
+        transform.rotation.set(0, 0, 0);
+        transform.scale.set(sign.w, 0.6, 0.3);
+        transform.updateMatrix();
+        batch.setMatrixAt(index, transform.matrix);
+      });
+      batch.count = items.length;
+      batch.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      batch.instanceMatrix.needsUpdate = true;
+      if (useSpatialChunks) {
+        batch.name = 'ambox-neon-chunk-' + chunkKey + '-color-' + color;
+        downtownSpatialChunkStats.signChunks++;
+        downtownSpatialChunkStats.signBatches++;
+      }
+      worldGroup.add(batch);
+    }
   });
 }
 
@@ -2659,6 +2716,29 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         mediumDesktop: getShadowQualityProfile('medium', false),
         highDesktop: getShadowQualityProfile('high', false),
         highTouch: getShadowQualityProfile('high', true)
+      };
+    },
+    testDowntownSpatialChunks() {
+      const sample = [
+        { x: -48, z: -0.01 }, { x: -47.99, z: 0 },
+        { x: 0, z: 0 }, { x: 47.99, z: 47.99 },
+        { x: 48, z: 48 }, { x: 96, z: -48 }
+      ];
+      const first = groupBySpatialChunk(sample);
+      const second = groupBySpatialChunk(sample.slice().reverse()).map(([key, items]) => [
+        key, items.slice().sort((a, b) => a.x - b.x || a.z - b.z)
+      ]);
+      const normalizedFirst = first.map(([key, items]) => [
+        key, items.slice().sort((a, b) => a.x - b.x || a.z - b.z)
+      ]);
+      return {
+        keys: first.map(([key]) => key),
+        deterministic: JSON.stringify(normalizedFirst) === JSON.stringify(second),
+        totalItems: first.reduce((total, [, items]) => total + items.length, 0),
+        maximumChunkItems: Math.max(0, ...first.map(([, items]) => items.length)),
+        validKeys: first.every(([key]) => /^-?\d+:-?\d+$/.test(key)),
+        stats: { ...downtownSpatialChunkStats },
+        finite: sample.every(item => getSpatialChunkKey(item.x, item.z) !== null)
       };
     },
     testDowntownAlleyNetwork() {
