@@ -178,7 +178,7 @@ try {
     assert.ok(vehiclePhysics.leftLoad < vehiclePhysics.rightLoad,
       'cornering should transfer suspension load between left and right wheels');
     const remoteAnimationLod = await page.evaluate(() => window.__AMBOX_TEST__.testRemotePlayerAnimationLod());
-    assert.deepEqual(remoteAnimationLod.distant, [0, 0, 0, 0.16],
+    assert.deepEqual(remoteAnimationLod.distant, [0, 0, 0.12, 0],
       'distant remote rig animation should accumulate elapsed time and update at 10 Hz');
     assert.equal(remoteAnimationLod.near, 0.016,
       'near remote player animation should remain on the frame cadence');
