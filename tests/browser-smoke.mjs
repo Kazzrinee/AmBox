@@ -518,6 +518,8 @@ try {
     assert.equal(vehicleLighting.brakeLampBrightens, true, 'brake lamps should brighten while braking');
     assert.equal(vehicleLighting.reverseLampBrightens, true, 'reverse lamps should brighten while reversing');
     assert.equal(vehicleLighting.headlightMatchesTheme, true, mapId + ' headlights should match the selected world theme');
+    assert.equal(vehicleLighting.nightAmount > 0.9, mapId === 'downtown',
+      mapId + ' should use the correct day/night headlight profile');
     assert.equal(await page.evaluate(() => window.__AMBOX_TEST__.testVehicleCameraYaw()), true,
       'vehicle camera yaw should preserve world-facing direction when entering and leaving a car');
     const ambientEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
