@@ -115,6 +115,24 @@ try {
   replacement.emit('joinWorld', { code: world.code });
   await replacementJoined;
 
+  const hostile = await connect(url); sockets.push(hostile);
+  const payloadEvents = ['authenticateProfile', 'registerProfile', 'loginProfile', 'fetchProfile', 'saveProfile',
+    'lookupFriend', 'watchFriend', 'inviteFriend', 'createWorld', 'updateWorld', 'deleteWorld', 'joinWorld',
+    'setCharacter', 'setCarModel', 'move', 'shoot', 'useAbility', 'hit'];
+  const unprintable = { toString: null, valueOf: null };
+  for (const event of payloadEvents) {
+    hostile.emit(event);
+    for (const payload of [null, 1, 'x', [], { code: unprintable, username: unprintable, name: unprintable }]) {
+      hostile.emit(event, payload);
+    }
+  }
+  hostile.emit('missionComplete');
+  for (const payload of [null, 1, {}, []]) hostile.emit('missionComplete', payload);
+  const stillServing = once(hostile, 'roomJoined');
+  hostile.emit('joinWorld', { code: 'HILL01' });
+  await stillServing;
+  assert.equal(server.exitCode, null, 'malformed payloads must not stop the server');
+
   console.log('AmBox backend smoke tests passed: room capacity and slot recovery.');
 } finally {
   for (const socket of sockets) socket.disconnect();
