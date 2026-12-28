@@ -2085,7 +2085,7 @@ function updateAmbientTraffic(dt) {
   for (let i = 0; i < cars.length; i++) {
     const car = cars[i];
     const position = car.axis === 'z' ? car.z : car.x;
-    const distanceToStop = car.direction > 0 ? 12 - position : position + 12;
+    const distanceToStop = car.direction > 0 ? 6.6 - position : position + 6.6;
     const greenForLane = phase.axis === car.axis && phase.aspect === 'green';
     let targetSpeed = car.cruiseSpeed;
 
@@ -2289,23 +2289,33 @@ function buildDowntownStreetlights() {
 
 
 function buildDowntownCrosswalks() {
-  // Zebra crossing pada dua sisi jalan utama, satu batch untuk seluruh marka.
-  const stripeCount = 16;
+  // Zebra crossing pada keempat sisi persimpangan dalam satu batch.
+  const stripesPerCrossing = 8;
+  const crossingCount = 4;
   const geometry = new THREE.BoxGeometry(0.68, 0.025, 1.2);
   const material = new THREE.MeshStandardMaterial({
     color: 0xd9dce0,
     roughness: 0.88,
     metalness: 0
   });
-  const stripes = new THREE.InstancedMesh(geometry, material, stripeCount);
+  const stripes = new THREE.InstancedMesh(geometry, material, stripesPerCrossing * crossingCount);
   const transform = new THREE.Object3D();
   let index = 0;
 
   for (const z of [-9.2, 9.2]) {
-    for (let i = 0; i < 8; i++) {
-      const x = -5.6 + i * 1.6;
-      transform.position.set(x, 0.15, z);
+    for (let i = 0; i < stripesPerCrossing; i++) {
+      transform.position.set(-5.6 + i * 1.6, 0.15, z);
       transform.rotation.set(0, 0, 0);
+      transform.scale.set(1, 1, 1);
+      transform.updateMatrix();
+      stripes.setMatrixAt(index++, transform.matrix);
+    }
+  }
+
+  for (const x of [-9.2, 9.2]) {
+    for (let i = 0; i < stripesPerCrossing; i++) {
+      transform.position.set(x, 0.15, -5.6 + i * 1.6);
+      transform.rotation.set(0, Math.PI / 2, 0);
       transform.scale.set(1, 1, 1);
       transform.updateMatrix();
       stripes.setMatrixAt(index++, transform.matrix);
@@ -2318,7 +2328,6 @@ function buildDowntownCrosswalks() {
   stripes.receiveShadow = false;
   worldGroup.add(stripes);
 }
-
 function buildDowntownMap() {
   // Metro kota padat (malam / neon)
   addRoadStrip(0, 0, 14, 400, 0x20232b);
