@@ -1983,13 +1983,35 @@ function updateDowntownTrafficSignalVisuals() {
   downtownSignalVisual.pedestrian.stop.emissiveIntensity = pedestrianWalk ? 0.08 : 0.85;
 }
 
+function advanceDowntownTrafficSignalState(signal, dt) {
+  if (!signal || !Number.isFinite(dt) || dt <= 0) return false;
+
+  const cycleDuration = DOWNTOWN_SIGNAL_PHASES.reduce(
+    (total, phase) => total + phase.duration,
+    0
+  );
+  signal.elapsed += dt;
+
+  // Skip complete cycles first, keeping large frame stalls bounded.
+  if (signal.elapsed >= cycleDuration) signal.elapsed %= cycleDuration;
+
+  let phaseChanged = false;
+  let advances = 0;
+  while (
+    signal.elapsed >= DOWNTOWN_SIGNAL_PHASES[signal.phaseIndex].duration
+    && advances < DOWNTOWN_SIGNAL_PHASES.length
+  ) {
+    signal.elapsed -= DOWNTOWN_SIGNAL_PHASES[signal.phaseIndex].duration;
+    signal.phaseIndex = (signal.phaseIndex + 1) % DOWNTOWN_SIGNAL_PHASES.length;
+    phaseChanged = true;
+    advances++;
+  }
+  return phaseChanged;
+}
+
 function updateDowntownTrafficSignal(dt) {
   if (!downtownTrafficSignal) return;
-  downtownTrafficSignal.elapsed += dt;
-  const phase = DOWNTOWN_SIGNAL_PHASES[downtownTrafficSignal.phaseIndex];
-  if (downtownTrafficSignal.elapsed >= phase.duration) {
-    downtownTrafficSignal.elapsed -= phase.duration;
-    downtownTrafficSignal.phaseIndex = (downtownTrafficSignal.phaseIndex + 1) % DOWNTOWN_SIGNAL_PHASES.length;
+  if (advanceDowntownTrafficSignalState(downtownTrafficSignal, dt)) {
     updateDowntownTrafficSignalVisuals();
   }
 }
@@ -2468,6 +2490,19 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       return {
         approaching, dilemmaZone, slowFar, slowNear, beyondLine,
         finite: [approaching, dilemmaZone, slowFar, slowNear, beyondLine].every(value => typeof value === 'boolean')
+      };
+    },
+    testTrafficSignalPhaseCatchup() {
+      const signal = { phaseIndex: 0, elapsed: 0 };
+      const onePhaseChanged = advanceDowntownTrafficSignalState(signal, 23);
+      const afterOnePhase = { phaseIndex: signal.phaseIndex, elapsed: signal.elapsed };
+      const longStallChanged = advanceDowntownTrafficSignalState(signal, 145);
+      const afterLongStall = { phaseIndex: signal.phaseIndex, elapsed: signal.elapsed };
+      const invalidDeltaChanged = advanceDowntownTrafficSignalState(signal, Number.NaN);
+      return {
+        onePhaseChanged, afterOnePhase, longStallChanged, afterLongStall,
+        invalidDeltaChanged,
+        finite: Number.isFinite(signal.elapsed) && signal.elapsed >= 0
       };
     },
     testTrafficSignalYieldPriority() {

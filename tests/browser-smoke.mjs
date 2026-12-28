@@ -74,6 +74,23 @@ try {
     assert.equal(yellowDecision.beyondLine, true,
       'traffic beyond the stop line should clear the junction');
     assert.equal(yellowDecision.finite, true, 'yellow-light decision should remain deterministic');
+    const signalCatchup = await page.evaluate(() => window.__AMBOX_TEST__.testTrafficSignalPhaseCatchup());
+    assert.equal(signalCatchup.onePhaseChanged, true,
+      'signal should advance through every elapsed phase after a normal frame');
+    assert.equal(signalCatchup.afterOnePhase.phaseIndex, 2,
+      '23 seconds should advance beyond the green and yellow phases');
+    assert.equal(signalCatchup.afterOnePhase.elapsed, 1,
+      'signal should preserve the remainder within the active phase');
+    assert.equal(signalCatchup.longStallChanged, true,
+      'signal should catch up after a long frame stall spanning multiple cycles');
+    assert.equal(signalCatchup.afterLongStall.phaseIndex, 3,
+      '145 seconds after the first update should land in the expected phase');
+    assert.equal(signalCatchup.afterLongStall.elapsed, 4,
+      'long-stall catch-up should preserve elapsed time within the phase');
+    assert.equal(signalCatchup.invalidDeltaChanged, false,
+      'invalid frame deltas should not mutate signal timing');
+    assert.equal(signalCatchup.finite, true,
+      'signal timing should remain finite after catch-up');
     const signalPriority = await page.evaluate(() => window.__AMBOX_TEST__.testTrafficSignalYieldPriority());
     assert.equal(signalPriority.preservedYield, 4,
       'red-light braking must not override a stricter pedestrian or following speed');
