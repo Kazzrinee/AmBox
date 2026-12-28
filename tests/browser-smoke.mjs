@@ -56,6 +56,11 @@ try {
       'reverse throttle should brake before changing direction from forward');
     assert.ok(vehicleHandling.reverseLaunch < 0,
       'reverse throttle should move backward after the vehicle stops');
+    const steeringHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleSteering());
+    assert.ok(steeringHandling.highSpeed < steeringHandling.lowSpeed,
+      'steering authority should decrease at high speed for stability');
+    assert.ok(steeringHandling.highGrip > steeringHandling.lowGrip,
+      'higher tire grip should preserve more steering authority');
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
