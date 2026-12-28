@@ -578,6 +578,7 @@ let missionMarkers = [];
 let keys = {};
 let vehicles = [];
 let ambientTraffic = null;
+let ambientPedestrians = null;
 let nearVehicle = null;
 let inVehicle = null;
 let wantedLevel = 0;
@@ -1453,6 +1454,7 @@ function disposeWorldObjectResources(root) {
 function buildWorld() {
   if (!worldGroup) return;
   ambientTraffic = null;
+  ambientPedestrians = null;
   for (const child of [...worldGroup.children]) {
     disposeWorldObjectResources(child);
     worldGroup.remove(child);
@@ -1478,6 +1480,7 @@ function buildWorld() {
   } else {
     buildDowntownMap();
     buildDowntownTraffic();
+    buildDowntownPedestrians();
   }
 
   // Awan besar gaya anime untuk map siang (Foto 4-5)
@@ -1858,6 +1861,99 @@ function updateAmbientTraffic(dt) {
   }
   body.instanceMatrix.needsUpdate = true;
   cabin.instanceMatrix.needsUpdate = true;
+}
+
+function buildDowntownPedestrians() {
+  // Pejalan kaki ambient terpisah dari NPC combat/misi agar AI kota tidak
+  // mengubah sistem gameplay yang sudah ada. Rig menjadi anak worldGroup
+  // sehingga cleanup dunia menangani geometri dan materialnya.
+  const count = isTouchDevice ? 3 : (gameSettings.quality === 'low' ? 4 : 6);
+  const lanes = [
+    { axis: 'z', fixed: -9.2, start: -132, end: 132, direction: 1 },
+    { axis: 'z', fixed: 9.2, start: 132, end: -132, direction: -1 },
+    { axis: 'x', fixed: -9.2, start: -132, end: 132, direction: 1 },
+    { axis: 'x', fixed: 9.2, start: 132, end: -132, direction: -1 },
+    { axis: 'z', fixed: -9.2, start: -52, end: 52, direction: -1 },
+    { axis: 'x', fixed: 9.2, start: -52, end: 52, direction: 1 }
+  ];
+  const shirts = [0x477ca8, 0xb66b55, 0x648c68, 0xb69a52, 0x78679c, 0x65717d];
+  const pedestrians = [];
+
+  for (let i = 0; i < count; i++) {
+    const lane = lanes[i];
+    const rig = createRig({
+      character: 'ghost',
+      shirt: shirts[i % shirts.length],
+      pants: i % 2 ? 0x30343d : 0x242a32,
+      hair: i % 3 ? 0x292522 : 0x59432f
+    });
+    const progress = i < 4 ? 0 : (i === 4 ? -24 : 24);
+    if (lane.axis === 'z') {
+      rig.root.position.set(lane.fixed, 0, lane.start + progress);
+      rig.root.rotation.y = lane.direction > 0 ? 0 : Math.PI;
+    } else {
+      rig.root.position.set(lane.start + progress, 0, lane.fixed);
+      rig.root.rotation.y = lane.direction > 0 ? Math.PI / 2 : -Math.PI / 2;
+    }
+    rig.root.scale.setScalar(0.92);
+    rig.root.traverse(child => {
+      if (child.isMesh) {
+        child.castShadow = false;
+        child.receiveShadow = false;
+      }
+    });
+    worldGroup.add(rig.root);
+    pedestrians.push({
+      rig,
+      axis: lane.axis,
+      position: lane.start + progress,
+      start: Math.min(lane.start, lane.end),
+      end: Math.max(lane.start, lane.end),
+      direction: lane.direction,
+      speed: 0.85 + (i % 3) * 0.18,
+      animationAccumulator: 0
+    });
+  }
+  ambientPedestrians = pedestrians;
+}
+
+function updateDowntownPedestrians(dt) {
+  if (!ambientPedestrians) return;
+  const cameraX = camera.position.x;
+  const cameraZ = camera.position.z;
+  for (let i = 0; i < ambientPedestrians.length; i++) {
+    const pedestrian = ambientPedestrians[i];
+    pedestrian.position += pedestrian.direction * pedestrian.speed * dt;
+    if (pedestrian.position >= pedestrian.end) {
+      pedestrian.position = pedestrian.end;
+      pedestrian.direction = -1;
+    } else if (pedestrian.position <= pedestrian.start) {
+      pedestrian.position = pedestrian.start;
+      pedestrian.direction = 1;
+    }
+
+    const pos = pedestrian.rig.root.position;
+    if (pedestrian.axis === 'z') {
+      pos.z = pedestrian.position;
+      pedestrian.rig.root.rotation.y = pedestrian.direction > 0 ? 0 : Math.PI;
+    } else {
+      pos.x = pedestrian.position;
+      pedestrian.rig.root.rotation.y = pedestrian.direction > 0 ? Math.PI / 2 : -Math.PI / 2;
+    }
+
+    const dx = pos.x - cameraX;
+    const dz = pos.z - cameraZ;
+    if (dx * dx + dz * dz > 42 * 42) {
+      pedestrian.animationAccumulator += dt;
+      if (pedestrian.animationAccumulator < 0.12) continue;
+      const animationDt = pedestrian.animationAccumulator;
+      pedestrian.animationAccumulator = 0;
+      animateRigWalk(pedestrian.rig, animationDt, pedestrian.speed, false);
+    } else {
+      pedestrian.animationAccumulator = 0;
+      animateRigWalk(pedestrian.rig, dt, pedestrian.speed, false);
+    }
+  }
 }
 
 function buildDowntownMap() {
@@ -4176,6 +4272,7 @@ function animate() {
   else { updatePlayer(dt); nearVehicle = findNearVehicle(); }
 
   updateAmbientTraffic(dt);
+  updateDowntownPedestrians(dt);
   updateViewmodel(dt);
   updateRemotePlayers(dt);
   updateNPCs(dt);
