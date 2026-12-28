@@ -71,14 +71,13 @@ try {
   guest.emit('joinWorld', { code: world.code });
   await guestJoined;
 
-  const invalidAbility = once(guest, 'gameplayError');
-  guest.emit('useAbility', { ability: 'admin_override', extra: 'ignored' });
-  // Invalid ability payloads are rejected silently and are not relayed to peers.
-  const abilityRejected = await Promise.race([
-    invalidAbility.then(() => true),
-    new Promise(resolve => setTimeout(() => resolve(false), 150))
-  ]);
-  assert.equal(abilityRejected, false, 'invalid ability names must not produce an accepted gameplay event');
+  const invalidAbilitySeen = new Promise(resolve => {
+    const onAbility = () => { host.off('playerAbility', onAbility); resolve(true); };
+    host.on('playerAbility', onAbility);
+    guest.emit('useAbility', { ability: 'admin_override', extra: 'ignored' });
+    setTimeout(() => { host.off('playerAbility', onAbility); resolve(false); }, 150);
+  });
+  assert.equal(await invalidAbilitySeen, false, 'invalid ability names must not be broadcast');
 
   const invalidShotSeen = new Promise(resolve => {
     const onShot = () => { host.off('playerShoot', onShot); resolve(true); };
