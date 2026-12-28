@@ -2349,6 +2349,26 @@ function buildDowntownCrossingPedestrians() {
   ambientCrossingPedestrians = pedestrians;
 }
 
+function advanceCrossingPedestrian(pedestrian, dt) {
+  if (
+    !pedestrian?.crossing
+    || !Number.isFinite(dt)
+    || dt <= 0
+    || !Number.isFinite(pedestrian.position)
+    || !Number.isFinite(pedestrian.end)
+  ) return false;
+
+  const speed = Number.isFinite(pedestrian.speed) ? Math.max(0, pedestrian.speed) : 0;
+  pedestrian.position = Math.min(pedestrian.end, pedestrian.position + speed * dt);
+  const position = pedestrian.rig?.root?.position;
+  if (position) {
+    if (pedestrian.axis === 'x') position.x = pedestrian.position;
+    else position.z = pedestrian.position;
+  }
+  if (pedestrian.position >= pedestrian.end) pedestrian.crossing = false;
+  return true;
+}
+
 function updateDowntownPedestrians(dt) {
   if (!ambientPedestrians) return;
   const phase = downtownTrafficSignal
@@ -2408,15 +2428,13 @@ function updateDowntownPedestrians(dt) {
     }
   }
 
-  if (!walkActive || !ambientCrossingPedestrians) return;
+  // Walk phase controls new crossings, not pedestrians already in the road.
+  // Active pedestrians must finish safely even after the signal changes to STOP.
+  if (!ambientCrossingPedestrians) return;
   for (let i = 0; i < ambientCrossingPedestrians.length; i++) {
     const pedestrian = ambientCrossingPedestrians[i];
-    if (!pedestrian.crossing) continue;
-    pedestrian.position = Math.min(pedestrian.end, pedestrian.position + pedestrian.speed * dt);
+    if (!advanceCrossingPedestrian(pedestrian, dt)) continue;
     const pos = pedestrian.rig.root.position;
-    if (pedestrian.axis === 'x') pos.x = pedestrian.position;
-    else pos.z = pedestrian.position;
-    if (pedestrian.position >= pedestrian.end) pedestrian.crossing = false;
 
     const dx = pos.x - cameraX;
     const dz = pos.z - cameraZ;
@@ -2503,6 +2521,30 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         onePhaseChanged, afterOnePhase, longStallChanged, afterLongStall,
         invalidDeltaChanged,
         finite: Number.isFinite(signal.elapsed) && signal.elapsed >= 0
+      };
+    },
+    testPedestrianCrossingClearance() {
+      const pedestrian = {
+        axis: 'x',
+        position: 6,
+        end: 7.6,
+        speed: 1.65,
+        crossing: true,
+        rig: { root: { position: { x: 6, z: 9.2 } } }
+      };
+      // Simulate the walk phase ending while the pedestrian is still crossing.
+      const walkActive = false;
+      const advancedAfterWalk = !walkActive && advanceCrossingPedestrian(pedestrian, 0.5);
+      const positionAfterWalk = pedestrian.position;
+      const completed = advanceCrossingPedestrian(pedestrian, 1);
+      const finalPosition = pedestrian.position;
+      const stillCrossing = pedestrian.crossing;
+      const invalidDeltaAdvanced = advanceCrossingPedestrian(pedestrian, Number.NaN);
+      return {
+        advancedAfterWalk, positionAfterWalk, completed, finalPosition,
+        stillCrossing, invalidDeltaAdvanced,
+        visualPosition: pedestrian.rig.root.position.x,
+        finite: Number.isFinite(finalPosition) && Number.isFinite(pedestrian.rig.root.position.x)
       };
     },
     testTrafficSignalYieldPriority() {
