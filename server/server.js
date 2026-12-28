@@ -441,6 +441,7 @@ io.on('connection', (socket) => {
       mode: ['free', 'storyline', 'sandbox'].includes(cfg.mode) ? cfg.mode : 'free',
       maxPlayers: Math.min(32, Math.max(2, Number(cfg.maxPlayers) || 16)),
       creator: me?.name || 'Host',
+      creatorAccountKey: me?.accountKey || null,
       createdAt: Date.now(),
       savedAt: Date.now()
     };
@@ -457,7 +458,12 @@ io.on('connection', (socket) => {
     const c = sanitizeCode(cfg.code);
     if (!worlds[c]) return;
     const me = players.get(socket.id);
-    if (worlds[c].creator !== me?.name && worlds[c].creator !== 'System') return;
+    const world = worlds[c];
+    const isSystemWorld = world.creator === 'System';
+    const ownsWorld = !!me?.accountKey && world.creatorAccountKey === me.accountKey;
+    if (!isSystemWorld && !ownsWorld) {
+      return socket.emit('worldError', 'Hanya pemilik akun pembuat dunia yang dapat mengubah dunia ini');
+    }
 
     worlds[c] = {
       ...worlds[c],
@@ -483,7 +489,11 @@ io.on('connection', (socket) => {
     const c = sanitizeCode(code);
     if (!worlds[c]) return;
     const me = players.get(socket.id);
-    if (worlds[c].creator !== me?.name) return;
+    const world = worlds[c];
+    const ownsWorld = !!me?.accountKey && world.creatorAccountKey === me.accountKey;
+    if (!ownsWorld) {
+      return socket.emit('worldError', 'Hanya pemilik akun pembuat dunia yang dapat menghapus dunia ini');
+    }
     delete worlds[c];
     saveWorlds();
     broadcastRooms();
