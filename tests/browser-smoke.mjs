@@ -193,7 +193,13 @@ try {
     assert.equal(drivingTrialSystems.checkpointsAdvanceInOrder, true, 'driving trial should advance each checkpoint in order');
     assert.equal(drivingTrialSystems.finalCheckpointCompletes, true, 'driving trial should finish after its final checkpoint');
     assert.equal(drivingTrialSystems.timeFormats, true, 'driving trial timer should format minutes and seconds consistently');
+    const drivingTrialEntryGate = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialEntryGate());
+    assert.equal(drivingTrialEntryGate.requiresVehicle, true, mapId + ' driving trial should require a vehicle');
+    assert.equal(drivingTrialEntryGate.offlineOnly, true, mapId + ' driving trial should not award unvalidated online rewards');
     assert.equal(await page.locator('#btn-driving-trial').isVisible(), true, 'driving trial should be available in the in-game quick controls');
+    const drivingTrialEntryGate = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialEntryGate());
+    assert.equal(drivingTrialEntryGate.requiresVehicle, true, 'driving trial should require a vehicle');
+    assert.equal(drivingTrialEntryGate.offlineOnly, true, 'driving trial rewards should remain local until server validation exists');
     const drivingTrialRun = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialRun());
     assert.equal(drivingTrialRun.started, true, 'driving trial should start when a vehicle is occupied');
     assert.equal(drivingTrialRun.completed, true, 'driving trial should complete after all Downtown checkpoints');
