@@ -6331,17 +6331,17 @@ function setupTouchControls() {
 // ================= UPDATE PLAYER =================
 function isDowntownBuildingCollision(x, z, radius = 0.7, colliders = null) {
   if (![x, z, radius].every(Number.isFinite) || radius < 0) return false;
-  if (!colliders) colliders = downtownInteriorActive
-    ? downtownInteriorColliders
-    : downtownBuildingColliders.concat(mapInteriorExteriorColliders);
-  for (const bounds of colliders) {
+  const testBounds = bounds => {
     const closestX = clamp(x, bounds.minX, bounds.maxX);
     const closestZ = clamp(z, bounds.minZ, bounds.maxZ);
     const dx = x - closestX;
     const dz = z - closestZ;
-    if (dx * dx + dz * dz < radius * radius) return true;
-  }
-  return false;
+    return dx * dx + dz * dz < radius * radius;
+  };
+  if (colliders) return colliders.some(testBounds);
+  if (downtownInteriorActive) return downtownInteriorColliders.some(testBounds);
+  return downtownBuildingColliders.some(testBounds)
+    || mapInteriorExteriorColliders.some(testBounds);
 }
 
 function updatePlayer(dt) {
