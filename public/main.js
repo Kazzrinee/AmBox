@@ -3471,6 +3471,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           mapId,
           roadPickup: getVehicleSurfaceAt(profile.pickup.x, profile.pickup.z, mapId).id === 'asphalt',
           roadDelivery: getVehicleSurfaceAt(profile.delivery.x, profile.delivery.z, mapId).id === 'asphalt',
+          axisCorrect: mapId === 'hillside' ? profile.axis === 'z' : profile.axis === 'x',
           finite: [profile.pickup.x, profile.pickup.z, profile.delivery.x, profile.delivery.z].every(Number.isFinite)
         };
       });
@@ -3490,7 +3491,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         };
         inVehicle = null;
         updateCourierContract(0.25);
-        timerContinuesOutsideVehicle = activeCourierContract.elapsed === 0.05
+        timerContinuesOutsideVehicle = activeCourierContract.elapsed === 0.25
           && activeCourierContract.stage === 'pickup';
       } finally {
         activeCourierContract = previousContract;
@@ -3498,7 +3499,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       }
       return {
         mapIds,
-        allMapsCovered: mapIds.length === 3 && profiles.every(profile => profile.roadPickup && profile.roadDelivery && profile.finite),
+        allMapsCovered: mapIds.length === 3 && profiles.every(profile => profile.roadPickup && profile.roadDelivery && profile.axisCorrect && profile.finite),
         activeMapId: worldConfig.mapId,
         pickupClear, deliveryClear,
         missedTargetIgnored: missed === false,
@@ -6984,7 +6985,7 @@ function completeCourierContract() {
 function updateCourierContract(dt) {
   if (!activeCourierContract || activeCourierContract.status !== 'active') return;
   if (!Number.isFinite(dt) || dt <= 0) return;
-  activeCourierContract.elapsed += Math.min(dt, 0.05);
+  activeCourierContract.elapsed += Math.min(dt, 0.25);
   // Time keeps running if the driver steps out; checkpoint checks wait for a vehicle.
   if (!inVehicle?.group?.position) return;
   const position = inVehicle.group.position;
