@@ -3270,11 +3270,19 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const wall = [{ minX: -1, maxX: 1, minZ: 2, maxZ: 4 }];
       const blocked = resolveVehicleBuildingCollision(vehicle, 0, 3, wall, 0.5);
 
+      vehicle.group.position.x = 0;
+      vehicle.group.position.z = 0;
+      const thinWall = [{ minX: -0.5, maxX: 0.5, minZ: 2, maxZ: 2.3 }];
+      const swept = resolveVehicleBuildingCollision(vehicle, 0, 5, thinWall, 0.5);
+      const sweptPosition = { x: vehicle.group.position.x, z: vehicle.group.position.z };
+
       return {
         cornerCollisionDetected: slide.collided,
         slidesAlongClearAxis: slide.axis === 'x' && slidePosition.x === 3 && slidePosition.z === 0,
         blockedByWall: blocked.collided && blocked.axis === null,
-        remainsOutsideWall: vehicle.group.position.z === 0,
+        remainsOutsideWall: blocked.collided && vehicle.group.position.z < 1.51,
+        sweptWallDetected: swept.collided,
+        vehicleDoesNotTunnel: sweptPosition.z < 1.51,
         finite: Number.isFinite(vehicle.group.position.x) && Number.isFinite(vehicle.group.position.z)
       };
     },
