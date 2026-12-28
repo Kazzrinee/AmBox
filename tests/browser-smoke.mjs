@@ -61,6 +61,15 @@ try {
       'steering authority should decrease at high speed for stability');
     assert.ok(steeringHandling.highGrip > steeringHandling.lowGrip,
       'higher tire grip should preserve more steering authority');
+    const vehiclePhysics = await page.evaluate(() => window.__AMBOX_TEST__.testVehiclePhysics());
+    assert.ok(vehiclePhysics.highSpeedTraction < vehiclePhysics.lowSpeedTraction,
+      'high lateral demand at speed should reduce available traction');
+    assert.ok(vehiclePhysics.highGripTraction > vehiclePhysics.highSpeedTraction,
+      'higher grip should reduce the simulated traction loss');
+    assert.notEqual(vehiclePhysics.frontLoad, vehiclePhysics.rearLoad,
+      'longitudinal weight transfer should load front and rear suspension differently');
+    assert.ok(vehiclePhysics.leftLoad < vehiclePhysics.rightLoad,
+      'cornering should transfer suspension load between left and right wheels');
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
