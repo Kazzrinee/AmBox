@@ -3294,6 +3294,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       vehicle.group.position.z = 0;
       const wall = [{ minX: -1, maxX: 1, minZ: 2, maxZ: 4 }];
       const blocked = resolveVehicleBuildingCollision(vehicle, 0, 3, wall, 0.5);
+      const blockedPosition = { x: vehicle.group.position.x, z: vehicle.group.position.z };
 
       vehicle.group.position.x = 0;
       vehicle.group.position.z = 0;
@@ -3304,8 +3305,8 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       return {
         cornerCollisionDetected: slide.collided,
         slidesAlongClearAxis: slide.axis === 'x' && slidePosition.x === 3 && slidePosition.z === 0,
-        blockedByWall: blocked.collided && blocked.axis === null,
-        remainsOutsideWall: blocked.collided && vehicle.group.position.z < 1.51,
+        blockedByWall: blocked.collided && blocked.axis === 'z',
+        remainsOutsideWall: blocked.collided && blockedPosition.z > 0 && blockedPosition.z < 1.51,
         sweptWallDetected: swept.collided,
         vehicleDoesNotTunnel: sweptPosition.z < 1.51,
         finite: Number.isFinite(vehicle.group.position.x) && Number.isFinite(vehicle.group.position.z)
