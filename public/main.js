@@ -774,6 +774,21 @@ let drivingTrialRecords = (() => {
     return {};
   }
 })();
+const DISCOVERY_KEY = 'ambox_discoveries_v1';
+const DISCOVERY_RADIUS = 8;
+// Points lie on each map's main road (same axis as its courier contract).
+const DISCOVERY_OFFSETS = Object.freeze([-84, -42, 42, 84]);
+let discoveries = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(DISCOVERY_KEY) || '{}');
+    return Object.fromEntries(Object.keys(COURIER_CONTRACT_PROFILES).map(mapId => [mapId,
+      Array.isArray(stored?.[mapId])
+        ? [...new Set(stored[mapId].filter(i => Number.isInteger(i) && i >= 0 && i < DISCOVERY_OFFSETS.length))]
+        : []]));
+  } catch {
+    return {};
+  }
+})();
 let keys = {};
 let vehicles = [];
 let ambientTraffic = null;
@@ -3462,6 +3477,14 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         const restored = getVehicleWorldCameraYaw(local, vehicle);
         return Math.abs(normalizeVehicleCameraYaw(restored - world)) < 0.000001;
       });
+    },
+    testDiscoverySystems() {
+      const mapId = worldConfig.mapId;
+      const axis = COURIER_CONTRACT_PROFILES[mapId].axis;
+      return {
+        hit: findDiscovery(mapId, axis === 'x' ? 42 : 0, axis === 'z' ? 42 : 0),
+        miss: findDiscovery(mapId, 500, 500)
+      };
     },
     testCourierContractSystems() {
       const mapIds = Object.keys(COURIER_CONTRACT_PROFILES);
@@ -6988,6 +7011,26 @@ function completeCourierContract() {
   updateHUD();
 }
 
+function findDiscovery(mapId, x, z) {
+  const axis = COURIER_CONTRACT_PROFILES[mapId]?.axis;
+  if (!axis) return -1;
+  return DISCOVERY_OFFSETS.findIndex(offset =>
+    Math.hypot(x - (axis === 'x' ? offset : 0), z - (axis === 'z' ? offset : 0)) <= DISCOVERY_RADIUS);
+}
+
+function updateDiscovery() {
+  if (mode !== 'local' || downtownInteriorActive) return;
+  const position = inVehicle?.group?.position || localRig?.root?.position;
+  if (!position) return;
+  const mapId = worldConfig.mapId;
+  const index = findDiscovery(mapId, position.x, position.z);
+  const found = discoveries[mapId] || [];
+  if (index < 0 || found.includes(index)) return;
+  discoveries[mapId] = [...found, index];
+  try { localStorage.setItem(DISCOVERY_KEY, JSON.stringify(discoveries)); } catch {}
+  showToast('Lokasi ditemukan ' + discoveries[mapId].length + '/' + DISCOVERY_OFFSETS.length);
+}
+
 function updateCourierContract(dt) {
   if (!activeCourierContract || activeCourierContract.status !== 'active') return;
   if (!Number.isFinite(dt) || dt <= 0) return;
@@ -8218,6 +8261,7 @@ function animate() {
   checkMission();
   updateDrivingTrial(dt);
   updateCourierContract(dt);
+  updateDiscovery();
   // DOM HUD and canvas minimap are presentation work, not simulation work.
   // Refresh at 10 Hz on both platforms instead of repainting every desktop frame.
   if (shouldRefreshGameUI(dt)) {

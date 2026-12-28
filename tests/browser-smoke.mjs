@@ -670,6 +670,8 @@ try {
       mapId + ' should use the correct day/night headlight profile');
     assert.equal(await page.evaluate(() => window.__AMBOX_TEST__.testVehicleCameraYaw()), true,
       'vehicle camera yaw should preserve world-facing direction when entering and leaving a car');
+    assert.deepEqual(await page.evaluate(() => window.__AMBOX_TEST__.testDiscoverySystems()), { hit: 2, miss: -1 },
+      mapId + ' should resolve discovery points along its main road');
     const ambientEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
     assert.equal(ambientEvent.built, true, mapId + ' should build its ambient event');
     assert.equal(ambientEvent.mapId, mapId);
