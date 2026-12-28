@@ -62,6 +62,18 @@ try {
       'traffic should not brake for a crossing it has already passed');
     assert.equal(pedestrianYield.finite, true,
       'pedestrian yield speed should remain finite');
+    const yellowDecision = await page.evaluate(() => window.__AMBOX_TEST__.testTrafficYellowDecision());
+    assert.equal(yellowDecision.approaching, false,
+      'traffic should stop on yellow when comfortable braking distance remains');
+    assert.equal(yellowDecision.dilemmaZone, true,
+      'traffic inside the yellow-light stopping distance should clear the junction');
+    assert.equal(yellowDecision.slowFar, false,
+      'slow traffic should stop for yellow when enough distance remains');
+    assert.equal(yellowDecision.slowNear, true,
+      'slow traffic close to the stop line should proceed rather than stop abruptly');
+    assert.equal(yellowDecision.beyondLine, true,
+      'traffic beyond the stop line should clear the junction');
+    assert.equal(yellowDecision.finite, true, 'yellow-light decision should remain deterministic');
     const signalPriority = await page.evaluate(() => window.__AMBOX_TEST__.testTrafficSignalYieldPriority());
     assert.equal(signalPriority.preservedYield, 4,
       'red-light braking must not override a stricter pedestrian or following speed');
