@@ -49,6 +49,14 @@ try {
     assert.equal(crossingState.crossings.length, 4, 'desktop High should create four crossing pedestrians');
     assert.ok(crossingState.crossings.every(pedestrian => pedestrian.crossing && pedestrian.position > -7.6),
       'pedestrians should begin moving across the crosswalk');
+    const trafficFollowing = await page.evaluate(() => window.__AMBOX_TEST__.testTrafficFollowing());
+    assert.ok(trafficFollowing.followingSpeed > 0 && trafficFollowing.followingSpeed < 10,
+      'traffic should reduce speed when following a vehicle in the same lane');
+    assert.equal(trafficFollowing.clearLaneSpeed, 10,
+      'traffic in another lane, behind, or in the opposite direction should not slow a car');
+    assert.equal(trafficFollowing.stoppedGapSpeed, 0,
+      'traffic should stop when the following gap reaches the safe distance');
+    assert.equal(trafficFollowing.finite, true, 'traffic following speed should remain finite');
     const vehicleHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleBraking());
     assert.ok(vehicleHandling.forwardAfter > -8 && vehicleHandling.forwardAfter < 0,
       'forward throttle should brake before changing direction from reverse');
