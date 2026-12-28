@@ -693,19 +693,19 @@ let suppressCourierPersistenceForTest = false;
 const COURIER_RECORDS_KEY = 'ambox_courier_contract_records_v1';
 const COURIER_CONTRACT_PROFILES = Object.freeze({
   hillside: Object.freeze({
-    id: 'hillside', name: 'Hillside Parcel Run',
+    id: 'hillside', name: 'Hillside Parcel Run', axis: 'z',
     pickup: Object.freeze({ x: 0, z: -126 }),
     delivery: Object.freeze({ x: 0, z: 126 }),
     radius: 6.5, reward: 650, timeBonus: 200, bonusLimit: 38
   }),
   railway: Object.freeze({
-    id: 'railway', name: 'Railway Express Delivery',
+    id: 'railway', name: 'Railway Express Delivery', axis: 'x',
     pickup: Object.freeze({ x: -126, z: 0 }),
     delivery: Object.freeze({ x: 126, z: 0 }),
     radius: 6.5, reward: 700, timeBonus: 225, bonusLimit: 38
   }),
   downtown: Object.freeze({
-    id: 'downtown', name: 'Downtown Parcel Circuit',
+    id: 'downtown', name: 'Downtown Parcel Circuit', axis: 'x',
     pickup: Object.freeze({ x: -126, z: 0 }),
     delivery: Object.freeze({ x: 126, z: 0 }),
     radius: 6.5, reward: 750, timeBonus: 250, bonusLimit: 38
@@ -3481,6 +3481,21 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const missed = advanceCourierContractStage(progression, 500, 500);
       const pickup = advanceCourierContractStage(progression, activeProfile.pickup.x, activeProfile.pickup.z);
       const delivery = advanceCourierContractStage(progression, activeProfile.delivery.x, activeProfile.delivery.z);
+      const previousContract = activeCourierContract;
+      const previousVehicle = inVehicle;
+      let timerContinuesOutsideVehicle = false;
+      try {
+        activeCourierContract = {
+          profile: activeProfile, stage: 'pickup', status: 'active', elapsed: 0
+        };
+        inVehicle = null;
+        updateCourierContract(0.25);
+        timerContinuesOutsideVehicle = activeCourierContract.elapsed === 0.05
+          && activeCourierContract.stage === 'pickup';
+      } finally {
+        activeCourierContract = previousContract;
+        inVehicle = previousVehicle;
+      }
       return {
         mapIds,
         allMapsCovered: mapIds.length === 3 && profiles.every(profile => profile.roadPickup && profile.roadDelivery && profile.finite),
@@ -3489,6 +3504,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         missedTargetIgnored: missed === false,
         pickupAdvancesStage: pickup === 'picked-up' && progression.stage === 'delivery',
         deliveryCompletesContract: delivery === 'delivered' && progression.status === 'complete',
+        timerContinuesOutsideVehicle,
         timeFormats: formatCourierTime(65.34) === '1:05.34'
           && formatCourierTime(9.2) === '9.20'
           && formatCourierTime(59.999) === '1:00.00'
@@ -6949,8 +6965,10 @@ function completeCourierContract() {
 
 function updateCourierContract(dt) {
   if (!activeCourierContract || activeCourierContract.status !== 'active') return;
-  if (!inVehicle?.group?.position || !Number.isFinite(dt) || dt <= 0) return;
+  if (!Number.isFinite(dt) || dt <= 0) return;
   activeCourierContract.elapsed += Math.min(dt, 0.05);
+  // Time keeps running if the driver steps out; checkpoint checks wait for a vehicle.
+  if (!inVehicle?.group?.position) return;
   const position = inVehicle.group.position;
   const progress = advanceCourierContractStage(activeCourierContract, position.x, position.z);
   if (progress === 'picked-up') {
