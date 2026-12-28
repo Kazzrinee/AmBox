@@ -177,6 +177,17 @@ try {
       'longitudinal weight transfer should load front and rear suspension differently');
     assert.ok(vehiclePhysics.leftLoad < vehiclePhysics.rightLoad,
       'cornering should transfer suspension load between left and right wheels');
+    const shotProjection = await page.evaluate(() => window.__AMBOX_TEST__.testShotTargetProjection());
+    assert.equal(shotProjection.centered, 10,
+      'centered targets should preserve the original shot distance');
+    assert.equal(shotProjection.offAxis, Infinity,
+      'targets outside the shot cone should be rejected');
+    assert.equal(shotProjection.behind, Infinity,
+      'targets behind the shot origin should be rejected');
+    assert.equal(shotProjection.beyondRange, Infinity,
+      'targets beyond the maximum shot distance should be rejected');
+    assert.ok(Math.abs(shotProjection.headOffset - Math.sqrt(145)) < 1e-9,
+      'target head offsets should be included in shot distance');
     const surfaceHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleSurfaces());
     assert.deepEqual(surfaceHandling.ids, ['asphalt', 'grass', 'gravel', 'rail', 'concrete']);
     assert.ok(surfaceHandling.asphaltLaunch > surfaceHandling.grassLaunch,

@@ -601,6 +601,7 @@ let pickups = [];
 let tracers = [];
 let particles = [];
 let casings = [];
+const shotImpactScratch = new THREE.Vector3();
 let vehicleSurfaceParticles = [];
 let vehicleSurfaceParticlePool = [];
 let vehicleTireMarks = [];
@@ -2709,6 +2710,17 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         asphaltTraction
       };
     },
+    testShotTargetProjection() {
+      const start = new THREE.Vector3(0, 1, 0);
+      const forward = new THREE.Vector3(0, 0, -1);
+      return {
+        centered: getShotTargetRayDistance({ x: 0, y: 0, z: -10 }, 1, start, forward, 80),
+        offAxis: getShotTargetRayDistance({ x: 8, y: 0, z: -10 }, 1, start, forward, 80),
+        behind: getShotTargetRayDistance({ x: 0, y: 0, z: 10 }, 1, start, forward, 80),
+        beyondRange: getShotTargetRayDistance({ x: 0, y: 0, z: -90 }, 1, start, forward, 80),
+        headOffset: getShotTargetRayDistance({ x: 0, y: 1, z: -12 }, 1, start, forward, 80)
+      };
+    },
     testVehicleSurfaceFxLimitProfiles() {
       const previousTouch = isTouchDevice;
       try {
@@ -4010,6 +4022,20 @@ function spawnHitFX(pos) {
   }
 }
 
+// Return the closest point's distance only when it falls inside the shot cone.
+// Scalar math avoids cloning a Vector3 for every target checked by each pellet.
+function getShotTargetRayDistance(pos, headY, origin, direction, maxDistance) {
+  const dx = pos.x - origin.x;
+  const dy = pos.y + headY - origin.y;
+  const dz = pos.z - origin.z;
+  const distanceSq = dx * dx + dy * dy + dz * dz;
+  if (distanceSq <= 0.000001 || distanceSq > maxDistance * maxDistance) return Infinity;
+  const distance = Math.sqrt(distanceSq);
+  const dot = (dx * direction.x + dy * direction.y + dz * direction.z) / distance;
+  const threshold = Math.max(0.91, 1 - 1.2 / Math.max(3, distance));
+  return dot > threshold ? distance : Infinity;
+}
+
 function shoot() {
   const w = getCurrentWeapon();
   if (dead || reloading || localPlayer.shootCooldown > 0 || inVehicle) return;
@@ -4070,26 +4096,23 @@ function shoot() {
     tracers.push({ mesh: tracer, life: 0.06 });
 
     let bestTarget = null, bestDist = 80, bestType = null;
-    const check = (pos, headY, type, ref) => {
-      const tp = pos.clone(); tp.y += headY;
-      const to = tp.sub(start);
-      const dist = to.length();
-      if (dist > bestDist) return;
-      const dot = to.normalize().dot(aimDir);
-      const thr = Math.max(0.91, 1 - 1.2 / Math.max(3, dist));
-      if (dot > thr) {
-        bestDist = dist; bestTarget = ref; bestType = type;
+    const check = (pos, headY, type, ref, id = null) => {
+      const distance = getShotTargetRayDistance(pos, headY, start, aimDir, bestDist);
+      if (distance <= bestDist) {
+        bestDist = distance;
+        bestTarget = ref;
+        bestType = type;
+        bestTargetId = id;
       }
     };
 
+    let bestTargetId = null;
     npcs.forEach(n => { if (n.alive) check(n.rig.root.position, 1.15, 'npc', n); });
     policeOfficers.forEach(o => { if (o.alive) check(o.rig.root.position, 1.15, 'officer', o); });
     barrels.forEach(b => check(b.group.position, 0.6, 'barrel', b));
-    remotePlayers.forEach((rp, id) => check(rp.group.position, 1.1, 'remote', { id, rp }));
+    remotePlayers.forEach((rp, id) => check(rp.group.position, 1.1, 'remote', rp, id));
 
-    const impact = bestTarget
-      ? start.clone().addScaledVector(aimDir, bestDist)
-      : start.clone().addScaledVector(aimDir, 60);
+    const impact = shotImpactScratch.copy(start).addScaledVector(aimDir, bestTarget ? bestDist : 60);
 
     if (bestType === 'npc') {
       const n = bestTarget;
@@ -4117,7 +4140,7 @@ function shoot() {
       showHitmarker();
       playSynth('hit');
       if (mode === 'online' && socket && socket.connected && worldConfig.pvp) {
-        socket.emit('hit', { targetId: bestTarget.id, damage: w.dmg * dmgMult });
+        socket.emit('hit', { targetId: bestTargetId, damage: w.dmg * dmgMult });
       }
     } else {
       spawnHitFX(impact);
