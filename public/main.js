@@ -694,6 +694,7 @@ let downtownInteriorActive = false;
 let downtownInteriorReturn = null;
 let mapInteriorDoor = null;
 let mapInteriorName = 'interior';
+let mapInteriorExteriorColliders = [];
 let downtownPedestrianWalkActive = false;
 let downtownTrafficSignal = null;
 let downtownSignalVisual = null;
@@ -1731,6 +1732,7 @@ function buildWorld() {
   downtownInteriorReturn = null;
   mapInteriorDoor = null;
   mapInteriorName = 'interior';
+  mapInteriorExteriorColliders = [];
   clearVehicleSurfaceEffects();
   ambientTraffic = null;
   ambientPedestrians = null;
@@ -2770,6 +2772,9 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         doorMatchesMap: !!door && door.mapId === worldConfig.mapId,
         doorFinite: !!door && Number.isFinite(door.x) && Number.isFinite(door.z),
         colliderCount: downtownInteriorColliders.length,
+        exteriorColliderCount: mapInteriorExteriorColliders.length,
+        doorClear: !!door && !isDowntownBuildingCollision(door.x, door.z, 0.7),
+        sideWallBlocked: !!door && isDowntownBuildingCollision(door.x - 7.8, door.z + 3, 0.7),
         colliderBoundsFinite: downtownInteriorColliders.length === 5 && downtownInteriorColliders.every(bounds =>
           [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ].every(Number.isFinite)
           && bounds.minX < bounds.maxX && bounds.minZ < bounds.maxZ
@@ -3781,6 +3786,13 @@ function buildMapInteriorLandmark(config) {
   exteriorLight.position.set(x, 6.5, z - 10);
   exterior.add(exteriorLight);
   worldGroup.add(exterior);
+  mapInteriorExteriorColliders = [
+    { minX: x - 8, maxX: x + 8, minZ: z + 7.6, maxZ: z + 8.4 },
+    { minX: x - 8.4, maxX: x - 7.6, minZ: z - 8, maxZ: z + 8 },
+    { minX: x + 7.6, maxX: x + 8.4, minZ: z - 8, maxZ: z + 8 },
+    { minX: x - 8, maxX: x - 2.6, minZ: z - 8.4, maxZ: z - 7.6 },
+    { minX: x + 2.6, maxX: x + 8, minZ: z - 8.4, maxZ: z - 7.6 }
+  ];
 
   const interior = new THREE.Group();
   interior.name = mapId + '-enterable-landmark-interior';
@@ -6317,8 +6329,11 @@ function setupTouchControls() {
 }
 
 // ================= UPDATE PLAYER =================
-function isDowntownBuildingCollision(x, z, radius = 0.7, colliders = downtownInteriorActive ? downtownInteriorColliders : downtownBuildingColliders) {
+function isDowntownBuildingCollision(x, z, radius = 0.7, colliders = null) {
   if (![x, z, radius].every(Number.isFinite) || radius < 0) return false;
+  if (!colliders) colliders = downtownInteriorActive
+    ? downtownInteriorColliders
+    : downtownBuildingColliders.concat(mapInteriorExteriorColliders);
   for (const bounds of colliders) {
     const closestX = clamp(x, bounds.minX, bounds.maxX);
     const closestZ = clamp(z, bounds.minZ, bounds.maxZ);
