@@ -142,6 +142,57 @@ try {
     host.emit('loginProfile', { username, password: 'safe-pass-123' });
     assert.equal((await authenticated).username, username, username + ' should authenticate with its real password');
   }
+  const sessionRegistered = once(host, 'profileSaved');
+  host.emit('registerProfile', { username: 'sessiontest', password: 'session-test-password' });
+  const sessionProfile = await sessionRegistered;
+  assert.match(sessionProfile.sessionToken, /^[A-Za-z0-9_-]{43}$/,
+    'successful registration should issue a high-entropy resumable session token');
+
+  const persistedSessionProfiles = JSON.parse(await readFile(path.join(dataDir, 'ambox_profiles.json'), 'utf8'));
+  const persistedSession = persistedSessionProfiles.sessiontest.sessions?.find(session =>
+    session.tokenHash && session.expiresAt > Date.now()
+  );
+  assert.ok(persistedSession, 'server should persist the session record');
+  assert.match(persistedSession.tokenHash, /^[a-f0-9]{64}$/,
+    'server should persist only a SHA-256 digest for each session token');
+  assert.notEqual(persistedSession.tokenHash, sessionProfile.sessionToken,
+    'raw session token must never be written to the profile store');
+  assert.equal(Object.hasOwn(persistedSessionProfiles.sessiontest, 'sessionToken'), false,
+    'session token must not become a public or persisted profile field');
+
+  const sessionClient = await connect(url); sockets.push(sessionClient);
+  const deniedBeforeResume = once(sessionClient, 'profileError');
+  sessionClient.emit('saveProfile', { username: 'sessiontest', money: 1 });
+  assert.match(await deniedBeforeResume, /Sesi akun tidak valid/,
+    'profile saves must be denied before a session is resumed');
+
+  const resumedProfileEvent = once(sessionClient, 'profileLoaded');
+  sessionClient.emit('resumeProfile', {
+    username: 'sessiontest',
+    sessionToken: sessionProfile.sessionToken
+  });
+  const resumedProfile = await resumedProfileEvent;
+  assert.equal(resumedProfile.username, 'sessiontest',
+    'a valid server-issued session should restore the authenticated profile');
+  assert.equal(resumedProfile.sessionToken, sessionProfile.sessionToken,
+    'session resume should return the existing token so the client can keep its session');
+
+  const resumedSave = once(sessionClient, 'profileSaved');
+  sessionClient.emit('saveProfile', { username: 'sessiontest', money: 777, kills: 2, level: 3 });
+  assert.equal((await resumedSave).money, 777,
+    'a resumed session should be allowed to persist its own profile');
+
+  const logoutCompleted = once(sessionClient, 'logoutComplete');
+  sessionClient.emit('logoutProfile', {});
+  assert.equal((await logoutCompleted).ok, true, 'logout should revoke the current session');
+  const revokedSession = once(sessionClient, 'profileError');
+  sessionClient.emit('resumeProfile', {
+    username: 'sessiontest',
+    sessionToken: sessionProfile.sessionToken
+  });
+  assert.match(await revokedSession, /Sesi berakhir ou tidak valid|Sesi berakhir atau tidak valid/,
+    'a logged-out token must not restore the account');
+
   const created = once(host, 'worldCreated');
   const hostJoined = once(host, 'roomJoined');
   host.emit('createWorld', { name: 'Capacity Test', maxPlayers: 2, mode: 'explore' });
@@ -366,7 +417,7 @@ try {
     await rm(corruptDir, { recursive: true, force: true });
   }
 
-  console.log('AmBox backend smoke tests passed: room capacity, slot recovery, and corrupt profile preservation.');
+  console.log('AmBox backend smoke tests passed: server sessions, profile auth, room capacity, slot recovery, and corrupt profile preservation.');
 } finally {
   for (const socket of sockets) socket.disconnect();
   server.kill('SIGTERM');
