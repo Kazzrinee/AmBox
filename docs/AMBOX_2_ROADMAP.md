@@ -16,6 +16,12 @@
 - Automated repository CI was not present at audit time.
 - The old 360-degree preview is not treated as a gameplay surface. The game canvas must only be created/activated for gameplay and must never intercept menu interaction.
 
+## Recent implementation note — menu and mode overhaul
+
+The menu now separates session launch, mode selection, character/garage selection, world setup, activity guidance, server browsing, profile, and progress. Explorer is a dedicated location-checkpoint mode shared by offline sessions and custom online worlds. The world builder and server validate the same four mode IDs. Browser regression coverage checks menu navigation, touch layout, mode selection, settings normalization, and server-side mode acceptance.
+
+See [AMBOX_MENU_MODES_GUIDE.md](AMBOX_MENU_MODES_GUIDE.md) for the user-facing flow and external technical references. Per-device performance still requires manual testing on representative Android hardware.
+
 ## Product pillars
 
 1. **One coherent hybrid game:** shared character, inventory, vehicles, world and progression across Free Roam, Story and FPS match modes.
@@ -68,7 +74,7 @@
 **Acceptance:** two or more clients can join/leave/reconnect without ghost players or state corruption; server rejects malformed/unauthorized state changes.
 
 ### Phase 6 — Release hardening
-- Add automated smoke tests, save migration tests, browser tests for menu/settings, and multiplayer integration tests.
+- Add automated smoke tests, save migration tests, browser tests for menu/settings/modes, and multiplayer integration tests.
 - Verify Cloudflare and Railway deployment independently; expose build/version information.
 - Test desktop Chrome and at least one Android browser profile; document known limits.
 **Acceptance:** release checklist passes; rollback path exists; no claim of 100% compatibility without device coverage.

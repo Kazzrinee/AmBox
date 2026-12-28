@@ -57,19 +57,36 @@ const DEFAULT_SETTINGS = {
   crosshair: true,
   volume: 70
 };
+function normalizeGameSettings(value) {
+  const saved = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const numeric = (key, min, max, fallback) => {
+    const raw = Number(saved[key]);
+    return Number.isFinite(raw) ? clamp(raw, min, max) : fallback;
+  };
+  return {
+    quality: ['low', 'medium', 'high'].includes(saved.quality) ? saved.quality : DEFAULT_SETTINGS.quality,
+    cameraStyle: ['standard', 'bodycam'].includes(saved.cameraStyle) ? saved.cameraStyle : DEFAULT_SETTINGS.cameraStyle,
+    fov: numeric('fov', 65, 100, DEFAULT_SETTINGS.fov),
+    sensitivity: numeric('sensitivity', 0.5, 2, DEFAULT_SETTINGS.sensitivity),
+    cameraShake: typeof saved.cameraShake === 'boolean' ? saved.cameraShake : DEFAULT_SETTINGS.cameraShake,
+    crosshair: typeof saved.crosshair === 'boolean' ? saved.crosshair : DEFAULT_SETTINGS.crosshair,
+    volume: numeric('volume', 0, 100, DEFAULT_SETTINGS.volume)
+  };
+}
 let hasExplicitQualitySetting = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
-    return !!saved && Object.prototype.hasOwnProperty.call(saved, 'quality');
+    return !!saved && typeof saved === 'object' && !Array.isArray(saved)
+      && ['low', 'medium', 'high'].includes(saved.quality);
   } catch { return false; }
 })();
 let gameSettings = (() => {
-  try {
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
-  } catch { return { ...DEFAULT_SETTINGS }; }
+  try { return normalizeGameSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null')); }
+  catch { return { ...DEFAULT_SETTINGS }; }
 })();
 function saveGameSettings() {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(gameSettings));
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(normalizeGameSettings(gameSettings))); }
+  catch { showToast('Pengaturan tidak dapat disimpan di browser ini'); }
 }
 function getShadowQualityProfile(quality, touchDevice = isTouchDevice) {
   const enabled = !touchDevice && quality !== 'low';
@@ -2992,6 +3009,29 @@ function updateDowntownPedestrians(dt) {
 // Test-only controls are exposed only when the explicit browser-test query is present.
 if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
   window.__AMBOX_TEST__ = {
+    getMenuState() {
+      return {
+        tabs: [...document.querySelectorAll('.tab-btn[data-tab]')].map(button => ({
+          id: button.dataset.tab,
+          selected: button.getAttribute('aria-selected') === 'true',
+          hasPanel: !!document.getElementById('tab-' + button.dataset.tab)
+        })),
+        selectedMode: worldConfig.mode,
+        selectedMap,
+        selectedModeLabel: $('mode-selected-label')?.textContent || ''
+      };
+    },
+    selectMenuModeForTest(modeId) { return syncSelectedMode(modeId); },
+    getModeMissionInfoForTest(modeId) {
+      const previous = worldConfig.mode;
+      worldConfig.mode = modeId;
+      try {
+        const missions = getActiveMissions();
+        return { mode: modeId, count: missions.length, types: missions.map(mission => mission.type), ids: missions.map(mission => mission.id) };
+      } finally { worldConfig.mode = previous; }
+    },
+    getSettingsNormalizationForTest(value) { return normalizeGameSettings(value); },
+    getMenuProgressSnapshotForTest() { return getMenuProgressSnapshot(); },
     getGraphicsLifecycleState() {
       return {
         contextLost: rendererContextLost,
@@ -6782,9 +6822,37 @@ const SANDBOX_MISSIONS = [
   { id: 'sb2', name: 'Sandbox: Bebas Bereksperimen', type: 'kill', count: 2, reward: 1000 }
 ];
 
+const MODE_DEFINITIONS = Object.freeze({
+  free: Object.freeze({ label: 'Free Roam', description: 'Jelajahi kota, temukan lokasi, dan selesaikan aktivitas dengan ritme sendiri.' }),
+  storyline: Object.freeze({ label: 'Storyline', description: 'Ikuti urutan cerita, checkpoint, dan dialog yang sudah tersedia.' }),
+  sandbox: Object.freeze({ label: 'Sandbox', description: 'Jelajahi dunia dan coba fitur lingkungan dalam sesi bebas.' }),
+  explore: Object.freeze({ label: 'Explorer', description: 'Selesaikan empat checkpoint penjelajahan dan temukan lokasi di setiap map.' })
+});
+const EXPLORATION_MISSION_DEFS = Object.freeze([
+  Object.freeze({ id: 'ex1', name: 'Kunjungi area utara', offset: -84, reward: 250, radius: 8 }),
+  Object.freeze({ id: 'ex2', name: 'Jelajahi jalan penghubung', offset: -42, reward: 250, radius: 8 }),
+  Object.freeze({ id: 'ex3', name: 'Temukan pusat distrik', offset: 42, reward: 250, radius: 8 }),
+  Object.freeze({ id: 'ex4', name: 'Capai area selatan', offset: 84, reward: 250, radius: 8 })
+]);
+
+function isValidGameMode(modeId) {
+  return Object.prototype.hasOwnProperty.call(MODE_DEFINITIONS, modeId);
+}
+
 function getActiveMissions() {
   if (worldConfig.mode === 'storyline') return STORY_MISSIONS;
   if (worldConfig.mode === 'sandbox') return SANDBOX_MISSIONS;
+  if (worldConfig.mode === 'explore') {
+    const axis = COURIER_CONTRACT_PROFILES[worldConfig.mapId]?.axis || 'z';
+    return EXPLORATION_MISSION_DEFS.map(item => ({
+      id: item.id,
+      name: item.name,
+      type: 'reach',
+      target: new THREE.Vector3(axis === 'x' ? item.offset : 0, 0, axis === 'z' ? item.offset : 0),
+      reward: item.reward,
+      radius: item.radius
+    }));
+  }
   return FREE_MISSIONS;
 }
 
@@ -6796,12 +6864,30 @@ function getCompletedMissionIds(mapId = worldConfig.mapId, modeId = worldConfig.
   return missionProgress[getMissionProgressScope(mapId, modeId)] || [];
 }
 
+function getMenuProgressSnapshot() {
+  const missionSets = { free: FREE_MISSIONS, storyline: STORY_MISSIONS, sandbox: SANDBOX_MISSIONS, explore: EXPLORATION_MISSION_DEFS };
+  return Object.entries(MAPS).map(([mapId, map]) => {
+    const modeProgress = Object.entries(missionSets).map(([modeId, missions]) => {
+      const completed = getCompletedMissionIds(mapId, modeId);
+      return { modeId, completed: missions.filter(mission => completed.includes(mission.id)).length, total: missions.length };
+    });
+    return {
+      mapId, name: map.name,
+      discoveriesFound: Array.isArray(discoveries[mapId]) ? discoveries[mapId].length : 0,
+      discoveriesTotal: DISCOVERY_OFFSETS.length,
+      modeProgress,
+      bestDrivingTime: Number.isFinite(drivingTrialRecords[mapId]) ? drivingTrialRecords[mapId] : null,
+      bestCourierTime: Number.isFinite(courierRecords[mapId]) ? courierRecords[mapId] : null
+    };
+  });
+}
+
 function saveMissionProgress() {
   try { localStorage.setItem(MISSION_PROGRESS_KEY, JSON.stringify(missionProgress)); } catch {}
 }
 
 function recordMissionCompletion(missionId, mapId = worldConfig.mapId, modeId = worldConfig.mode) {
-  const knownMission = [...STORY_MISSIONS, ...FREE_MISSIONS, ...SANDBOX_MISSIONS]
+  const knownMission = [...STORY_MISSIONS, ...FREE_MISSIONS, ...SANDBOX_MISSIONS, ...EXPLORATION_MISSION_DEFS]
     .some(mission => mission.id === missionId);
   if (!knownMission) return false;
   const scope = getMissionProgressScope(mapId, modeId);
@@ -7811,10 +7897,11 @@ async function connectSocket() {
         ragdoll: world.ragdoll !== false,
         mode: world.mode || 'free'
       };
+      syncWorldMenuSelection(world);
       if (scene) {
         applyTheme(worldConfig.theme);
         buildWorld();
-        // Reload misi sesuai mode dunia
+        // Load missions for the server's actual mode and map.
         startMission(0);
       }
       showToast(`🏠 Masuk server ${world.name} [${world.code}]`);
@@ -8496,6 +8583,7 @@ function setGamePaused(paused) {
 
 // ================= START GAME =================
 function startGame(selectedMode) {
+  worldConfig.mode = isValidGameMode(worldConfig.mode) ? worldConfig.mode : 'free';
   isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   // First-time touch players start on Low; an explicit saved/user choice always wins.
   if (isTouchDevice && !hasExplicitQualitySetting) {
@@ -8544,6 +8632,95 @@ function startGame(selectedMode) {
   updateAccountUI();
 }
 
+function syncSelectedMode(modeId, options = {}) {
+  const safeMode = isValidGameMode(modeId) ? modeId : 'free';
+  worldConfig.mode = safeMode;
+  const definition = MODE_DEFINITIONS[safeMode];
+  document.querySelectorAll('.mode-card').forEach(card => {
+    const active = card.dataset.mode === safeMode;
+    card.classList.toggle('active', active);
+    card.setAttribute('aria-pressed', String(active));
+  });
+  if ($('mode-desc')) $('mode-desc').textContent = definition.description;
+  if ($('mode-selected-label')) $('mode-selected-label').textContent = definition.label;
+  if ($('mode-selected-summary')) $('mode-selected-summary').textContent = definition.description;
+  if ($('w-mode') && options.syncWorldSelect !== false) $('w-mode').value = safeMode;
+  return safeMode;
+}
+
+function syncWorldMenuSelection(world = worldConfig) {
+  const mapId = Object.prototype.hasOwnProperty.call(MAPS, world?.mapId) ? world.mapId : 'hillside';
+  selectedMap = mapId;
+  worldConfig.mapId = mapId;
+  document.querySelectorAll('.map-card').forEach(card => {
+    const active = card.dataset.map === mapId;
+    card.classList.toggle('active', active);
+    card.setAttribute('aria-pressed', String(active));
+  });
+  if ($('selected-map-name')) $('selected-map-name').textContent = MAPS[mapId].name;
+  if ($('w-map')) $('w-map').value = mapId;
+  if ($('w-theme') && world?.theme) $('w-theme').value = world.theme;
+  if ($('w-name') && world?.name) $('w-name').value = world.name;
+  if ($('w-code') && world?.code) $('w-code').value = world.code;
+  if ($('w-seed') && Number.isFinite(Number(world?.seed))) $('w-seed').value = String(world.seed);
+  syncSelectedMode(world?.mode || 'free');
+  renderMenuProgress();
+}
+
+function renderMenuProgress() {
+  const container = $('menu-progress-overview');
+  if (!container) return;
+  const fragment = document.createDocumentFragment();
+  for (const map of getMenuProgressSnapshot()) {
+    const card = document.createElement('article');
+    card.className = 'progress-map-card';
+    const heading = document.createElement('h4');
+    heading.textContent = map.name;
+    card.appendChild(heading);
+    const discoveryLabel = document.createElement('p');
+    discoveryLabel.textContent = 'Lokasi ditemukan: ' + map.discoveriesFound + '/' + map.discoveriesTotal;
+    card.appendChild(discoveryLabel);
+    const discoveryProgress = document.createElement('progress');
+    discoveryProgress.max = map.discoveriesTotal;
+    discoveryProgress.value = map.discoveriesFound;
+    discoveryProgress.setAttribute('aria-label', 'Progres penemuan ' + map.name);
+    card.appendChild(discoveryProgress);
+    const modeList = document.createElement('div');
+    modeList.className = 'progress-mode-list';
+    for (const item of map.modeProgress) {
+      const row = document.createElement('div');
+      row.className = 'progress-mode-row';
+      const label = document.createElement('span');
+      label.textContent = MODE_DEFINITIONS[item.modeId].label;
+      const value = document.createElement('strong');
+      value.textContent = item.completed + '/' + item.total;
+      row.append(label, value);
+      modeList.appendChild(row);
+    }
+    card.appendChild(modeList);
+    const records = document.createElement('div');
+    records.className = 'progress-records';
+    const driving = document.createElement('p');
+    driving.textContent = 'Rekor rute: ' + (map.bestDrivingTime ? formatCourierTime(map.bestDrivingTime) : 'Belum ada');
+    const courier = document.createElement('p');
+    courier.textContent = 'Rekor kurir: ' + (map.bestCourierTime ? formatCourierTime(map.bestCourierTime) : 'Belum ada');
+    records.append(driving, courier);
+    card.appendChild(records);
+    fragment.appendChild(card);
+  }
+  container.replaceChildren(fragment);
+}
+
+function toggleDrivingTrialActivity() {
+  if (activeDrivingTrial?.status === 'active') cancelDrivingTrial();
+  else startDrivingTrial();
+}
+
+function toggleCourierContractActivity() {
+  if (activeCourierContract?.status === 'active') cancelCourierContract();
+  else startCourierContract();
+}
+
 // ================= SETUP UI & TABS =================
 function setupUI() {
   loadCurrentUser();
@@ -8551,18 +8728,39 @@ function setupUI() {
   applyUserToGame();
   updateAccountUI();
   syncSettingsUI();
+  syncWorldMenuSelection(worldConfig);
 
-  // Tab switch
-  document.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (!btn.dataset.tab) return;
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
-      btn.classList.add('active');
-      const tab = btn.dataset.tab;
-      $('tab-' + tab)?.classList.remove('hidden');
-
+  function activateMenuTab(tabId) {
+    const button = [...document.querySelectorAll('.tab-btn[data-tab]')].find(item => item.dataset.tab === tabId);
+    const panel = $('tab-' + tabId);
+    if (!button || !panel) return false;
+    document.querySelectorAll('.tab-btn[data-tab]').forEach(item => {
+      const selected = item === button;
+      item.classList.toggle('active', selected);
+      item.setAttribute('aria-selected', String(selected));
+      item.tabIndex = selected ? 0 : -1;
     });
+    document.querySelectorAll('.tab-content').forEach(item => item.classList.toggle('hidden', item !== panel));
+    if (tabId === 'progress') renderMenuProgress();
+    return true;
+  }
+  const menuTabButtons = [...document.querySelectorAll('.tab-btn[data-tab]')];
+  menuTabButtons.forEach((btn, index) => {
+    btn.tabIndex = index === 0 ? 0 : -1;
+    btn.addEventListener('click', () => activateMenuTab(btn.dataset.tab));
+    btn.addEventListener('keydown', event => {
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const current = menuTabButtons.indexOf(btn);
+      const nextIndex = event.key === 'Home' ? 0
+        : event.key === 'End' ? menuTabButtons.length - 1
+        : (current + (event.key === 'ArrowRight' ? 1 : -1) + menuTabButtons.length) % menuTabButtons.length;
+      menuTabButtons[nextIndex].focus();
+      activateMenuTab(menuTabButtons[nextIndex].dataset.tab);
+    });
+  });
+  document.querySelectorAll('[data-go-tab]').forEach(btn => {
+    btn.addEventListener('click', () => activateMenuTab(btn.dataset.goTab));
   });
 
   $('btn-open-settings')?.addEventListener('click', openSettings);
@@ -8585,14 +8783,8 @@ function setupUI() {
     if (gameStarted) setGamePaused(gameLoopRunning);
   });
   $('btn-pause')?.addEventListener('click', () => setGamePaused(gameLoopRunning));
-  $('btn-driving-trial')?.addEventListener('click', () => {
-    if (activeDrivingTrial?.status === 'active') cancelDrivingTrial();
-    else startDrivingTrial();
-  });
-  $('btn-courier-contract')?.addEventListener('click', () => {
-    if (activeCourierContract?.status === 'active') cancelCourierContract();
-    else startCourierContract();
-  });
+  $('btn-driving-trial')?.addEventListener('click', toggleDrivingTrialActivity);
+  $('btn-courier-contract')?.addEventListener('click', toggleCourierContractActivity);
   $('btn-reset-settings')?.addEventListener('click', () => {
     gameSettings = { ...DEFAULT_SETTINGS };
     saveGameSettings();
@@ -8603,18 +8795,20 @@ function setupUI() {
 
   // Mode cards
   document.querySelectorAll('.mode-card').forEach(card => {
-    card.addEventListener('click', () => {
-      document.querySelectorAll('.mode-card').forEach(c => c.classList.remove('active'));
-      card.classList.add('active');
-      worldConfig.mode = card.dataset.mode;
-      const desc = $('mode-desc');
-      if (worldConfig.mode === 'free') {
-        desc.textContent = 'Mode Free: Main bebas, misi ringan, semua fitur tersedia.';
-      } else if (worldConfig.mode === 'storyline') {
-        desc.textContent = 'Mode Storyline: Cerita berseri dengan dialog & misi berurutan.';
-      } else {
-        desc.textContent = 'Mode Sandbox: Semua akses terbuka, bebas bereksperimen.';
-      }
+    card.addEventListener('click', () => syncSelectedMode(card.dataset.mode));
+  });
+  $('w-mode')?.addEventListener('change', event => syncSelectedMode(event.target.value));
+  $('w-map')?.addEventListener('change', event => {
+    const mapId = event.target.value;
+    if (!Object.prototype.hasOwnProperty.call(MAPS, mapId)) return syncWorldMenuSelection(worldConfig);
+    selectedMap = worldConfig.mapId = mapId;
+    worldConfig.theme = MAPS[mapId].theme;
+    if ($('w-theme')) $('w-theme').value = worldConfig.theme;
+    if ($('selected-map-name')) $('selected-map-name').textContent = MAPS[mapId].name;
+    document.querySelectorAll('.map-card').forEach(card => {
+      const active = card.dataset.map === mapId;
+      card.classList.toggle('active', active);
+      card.setAttribute('aria-pressed', String(active));
     });
   });
 
@@ -8680,8 +8874,11 @@ function setupUI() {
   // Map selection
   document.querySelectorAll('.map-card').forEach(card => {
     card.addEventListener('click', () => {
-      document.querySelectorAll('.map-card').forEach(c => c.classList.remove('active'));
-      card.classList.add('active');
+        document.querySelectorAll('.map-card').forEach(item => {
+        const active = item === card;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-pressed', String(active));
+      });
       selectedMap = card.dataset.map;
       worldConfig.mapId = selectedMap;
       worldConfig.theme = MAPS[selectedMap].theme;
@@ -8757,6 +8954,7 @@ function setupUI() {
       ragdoll: !!$('w-ragdoll')?.checked
     };
     worldConfig = { ...worldConfig, ...cfg, gravity: cfg.grav };
+    syncWorldMenuSelection(worldConfig);
 
     const s = await connectSocket();
     if (!s) {
@@ -8787,6 +8985,8 @@ function setupUI() {
       cops: !!$('w-cops')?.checked,
       ragdoll: !!$('w-ragdoll')?.checked
     };
+    worldConfig = { ...worldConfig, ...cfg, gravity: cfg.grav };
+    syncSelectedMode(cfg.mode);
     if (socket && socket.connected) {
       socket.emit('updateWorld', cfg);
       showToast('💾 Dunia disimpan ke server');
@@ -8823,6 +9023,7 @@ function setupUI() {
   $('btn-solo')?.addEventListener('click', () => {
     worldConfig.mapId = selectedMap;
     worldConfig.theme = MAPS[selectedMap]?.theme || 'sunset';
+    syncSelectedMode(worldConfig.mode);
     startGame('local');
   });
 

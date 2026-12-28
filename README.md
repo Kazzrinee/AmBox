@@ -8,9 +8,10 @@ AmBox adalah game open-world 3D berbasis browser dengan mode lokal dan multiplay
 ## Fitur
 - Dunia 3D prosedural dengan beberapa lingkungan.
 - Karakter, kendaraan, dan kamera FPS dengan preset Bodycam-inspired.
-- Mode Free, Storyline, dan Sandbox.
+- Mode Free Roam, Storyline, Sandbox, dan Explorer (checkpoint penjelajahan).
 - Dunia multiplayer dan daftar room.
 - Profil pemain dan penyimpanan progres.
+- Menu modular: Play, Mode, Karakter, Garasi, Map & Dunia, Aktivitas, Server, Profil, dan Progres.
 - Antarmuka responsif untuk desktop dan perangkat sentuh.
 - Pengaturan grafis, kamera, sensitivitas, audio, dan crosshair yang tersimpan otomatis.
 - Preset kamera Bodycam-inspired untuk nuansa FPS yang lebih imersif.
@@ -24,6 +25,10 @@ Pengaturan tersedia dari menu utama atau tombol Settings saat bermain. Pilihan k
 - `Space` — melompat.
 - `F` — interaksi kendaraan.
 - `W/S` dan `A/D` — kendali kendaraan.
+
+## Panduan menu dan mode
+
+Lihat [Panduan Menu, Mode, dan Progres](docs/AMBOX_MENU_MODES_GUIDE.md) untuk alur pilihan mode, sinkronisasi dunia, aktivitas, penyimpanan progres, dan referensi teknis.
 
 ## Development lokal
 Backend:

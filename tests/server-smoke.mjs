@@ -144,17 +144,20 @@ try {
   }
   const created = once(host, 'worldCreated');
   const hostJoined = once(host, 'roomJoined');
-  host.emit('createWorld', { name: 'Capacity Test', maxPlayers: 2 });
+  host.emit('createWorld', { name: 'Capacity Test', maxPlayers: 2, mode: 'explore' });
   const world = await created;
   await hostJoined;
+  assert.equal(world.mode, 'explore', 'server should accept Explorer mode when creating a world');
   const createCooldown = once(host, 'worldError');
   host.emit('createWorld', { name: 'Spam World' });
   assert.match(await createCooldown, /15 detik/i, 'world creation should have a per-player cooldown');
 
   const ownerUpdated = once(host, 'worldUpdated');
-  host.emit('updateWorld', { code: world.code, name: 'Capacity Test Updated' });
-  assert.equal((await ownerUpdated).name, 'Capacity Test Updated',
+  host.emit('updateWorld', { code: world.code, name: 'Capacity Test Updated', mode: 'storyline' });
+  const updatedWorld = await ownerUpdated;
+  assert.equal(updatedWorld.name, 'Capacity Test Updated',
     'the authenticated owner should still be able to edit their own world');
+  assert.equal(updatedWorld.mode, 'storyline', 'server should accept valid mode changes on owned worlds');
 
   const guest = await connect(url); sockets.push(guest);
   const guestProfile = once(guest, 'profileLoaded');
