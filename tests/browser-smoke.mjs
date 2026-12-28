@@ -210,6 +210,43 @@ try {
     assert.equal(drivingTrialRun.completed, true, 'driving trial should complete after all Downtown checkpoints');
     assert.equal(drivingTrialRun.checkpointCount, 4, 'driving trial should count all four checkpoints');
     assert.equal(drivingTrialRun.reward, drivingTrialRun.expectedReward, 'driving trial should award the map reward exactly once');
+    const courierSystems = await page.evaluate(() => window.__AMBOX_TEST__.testCourierContractSystems());
+    assert.equal(courierSystems.allMapsCovered, true, 'courier contract should use asphalt pickup and delivery points on all three maps');
+    assert.equal(courierSystems.activeMapId, 'downtown', 'Downtown courier contract should match the active map');
+    assert.equal(courierSystems.pickupClear, true, 'Downtown courier pickup should avoid building colliders');
+    assert.equal(courierSystems.deliveryClear, true, 'Downtown courier delivery should avoid building colliders');
+    assert.equal(courierSystems.missedTargetIgnored, true, 'courier contract should ignore distant pickup/delivery targets');
+    assert.equal(courierSystems.pickupAdvancesStage, true, 'collecting a parcel should advance the contract to delivery');
+    assert.equal(courierSystems.deliveryCompletesContract, true, 'reaching the delivery point should complete the courier contract');
+    assert.equal(courierSystems.timerContinuesOutsideVehicle, true, 'courier timer should keep counting after the driver exits the car');
+    assert.equal(courierSystems.timeFormats, true, 'courier timer should format minutes, seconds and rollover correctly');
+
+    const courierEntryGate = await page.evaluate(() => window.__AMBOX_TEST__.testCourierContractEntryGate());
+    assert.equal(courierEntryGate.noVehicleRejected, true, 'courier contract should require a vehicle');
+    assert.equal(courierEntryGate.onlineRejected, true, 'courier rewards should remain offline-only until server validation exists');
+    assert.equal(courierEntryGate.drivingTrialConflictRejected, true, 'courier and driving trial should not run at the same time');
+    assert.equal(courierEntryGate.courierConflictRejected, true, 'driving trial should not start during an active courier contract');
+
+    const courierRecords = await page.evaluate(() => window.__AMBOX_TEST__.testCourierRecordStorage());
+    assert.equal(courierRecords.firstSetsRecord, true, 'first courier run should save a local map record');
+    assert.equal(courierRecords.slowerKeepsRecord, true, 'slower courier run should not replace the best time');
+    assert.equal(courierRecords.fasterReplacesRecord, true, 'faster courier run should improve the best time');
+    assert.equal(courierRecords.persistsPerMap, true, 'courier records should persist per map');
+
+    const courierReset = await page.evaluate(() => window.__AMBOX_TEST__.testCourierWorldReset());
+    assert.equal(courierReset.cancelled, true, 'changing maps should cancel an active courier contract');
+    assert.equal(courierReset.markersCleared, true, 'changing maps should dispose courier route markers');
+    assert.equal(courierReset.cargoCleared, true, 'changing maps should remove the courier package from its vehicle');
+    assert.equal(await page.locator('#btn-courier-contract').isVisible(), true, 'courier contracts should be available from the quick controls');
+
+    const courierRun = await page.evaluate(() => window.__AMBOX_TEST__.testCourierContractRun());
+    assert.equal(courierRun.started, true, 'courier contract should start from an occupied vehicle');
+    assert.equal(courierRun.pickedUp, true, 'reaching the pickup point should collect the package');
+    assert.equal(courierRun.cargoAttached, true, 'collected parcel should visibly attach to the player vehicle');
+    assert.equal(courierRun.cargoTransfersToReplacement, true, 'courier cargo should transfer when the player changes vehicles');
+    assert.equal(courierRun.completed, true, 'courier contract should complete at the delivery point');
+    assert.equal(courierRun.reward, courierRun.expectedReward, 'courier contract should award the base reward and time bonus exactly once');
+    assert.equal(courierRun.duplicateReward, 0, 'courier completion should not award the same contract twice');
     const vehicleBuilding = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleBuildingCollision());
     assert.equal(vehicleBuilding.cornerCollisionDetected, true,
       'vehicle should detect building collision on a diagonal approach');
@@ -562,6 +599,37 @@ try {
     assert.equal(livingCity.pedestrianFinite, true, mapId + ' pedestrian state should remain finite');
     assert.equal(livingCity.signalControlled, false, mapId + ' should not inherit Downtown-only traffic signals');
     assert.equal(livingCity.railwayTrafficAvoidsTracks, true, mapId + ' traffic should stay off the railway tracks');
+    const courierSystems = await page.evaluate(() => window.__AMBOX_TEST__.testCourierContractSystems());
+    assert.equal(courierSystems.allMapsCovered, true, mapId + ' courier contract should use valid asphalt pickup and delivery points on all maps');
+    assert.equal(courierSystems.activeMapId, mapId);
+    assert.equal(courierSystems.pickupClear, true, mapId + ' courier pickup should avoid building colliders');
+    assert.equal(courierSystems.deliveryClear, true, mapId + ' courier delivery should avoid building colliders');
+    assert.equal(courierSystems.missedTargetIgnored, true, mapId + ' courier should ignore distant targets');
+    assert.equal(courierSystems.pickupAdvancesStage, true, mapId + ' courier pickup should advance the contract');
+    assert.equal(courierSystems.deliveryCompletesContract, true, mapId + ' courier delivery should complete the contract');
+    assert.equal(courierSystems.timerContinuesOutsideVehicle, true, mapId + ' courier timer should keep counting after exiting the car');
+    assert.equal(courierSystems.timeFormats, true, mapId + ' courier timer should format correctly');
+
+    const courierEntryGate = await page.evaluate(() => window.__AMBOX_TEST__.testCourierContractEntryGate());
+    assert.equal(courierEntryGate.noVehicleRejected, true, mapId + ' courier contracts should require a vehicle');
+    assert.equal(courierEntryGate.onlineRejected, true, mapId + ' courier contracts should remain offline-only');
+    assert.equal(courierEntryGate.drivingTrialConflictRejected, true, mapId + ' courier should not overlap a driving trial');
+    assert.equal(courierEntryGate.courierConflictRejected, true, mapId + ' driving trial should not overlap a courier contract');
+
+    const courierRecords = await page.evaluate(() => window.__AMBOX_TEST__.testCourierRecordStorage());
+    assert.equal(courierRecords.firstSetsRecord, true, mapId + ' first courier run should save a record');
+    assert.equal(courierRecords.slowerKeepsRecord, true, mapId + ' slower courier run should keep its best time');
+    assert.equal(courierRecords.fasterReplacesRecord, true, mapId + ' faster courier run should improve its record');
+    assert.equal(courierRecords.persistsPerMap, true, mapId + ' courier record should persist per map');
+
+    const courierRun = await page.evaluate(() => window.__AMBOX_TEST__.testCourierContractRun());
+    assert.equal(courierRun.started, true, mapId + ' courier contract should start with a vehicle');
+    assert.equal(courierRun.pickedUp, true, mapId + ' courier contract should collect its package');
+    assert.equal(courierRun.cargoAttached, true, mapId + ' courier package should attach to the vehicle');
+    assert.equal(courierRun.cargoTransfersToReplacement, true, mapId + ' courier package should transfer when changing vehicles');
+    assert.equal(courierRun.completed, true, mapId + ' courier contract should finish at delivery');
+    assert.equal(courierRun.reward, courierRun.expectedReward, mapId + ' courier contract should award the expected reward');
+    assert.equal(courierRun.duplicateReward, 0, 'courier completion should not award the same contract twice');
     const drivingTrialSystems = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialSystems());
     assert.equal(drivingTrialSystems.allMapsCovered, true, mapId + ' driving trial should include valid asphalt checkpoints on all three maps');
     assert.equal(drivingTrialSystems.activeMapId, mapId);
