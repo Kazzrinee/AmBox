@@ -196,6 +196,37 @@ loadData();
 const players = new Map();      // socket.id -> player
 const codeToSocket = new Map(); // AMB-XXXX -> socket.id
 const activeRooms = new Map();  // code -> Set(socketId)
+const friendWatchers = new Map(); // friend code -> Set(socketId)
+const roomChatHistory = new Map(); // room code -> bounded in-memory message history
+const CHAT_MESSAGE_LIMIT = 180;
+const CHAT_HISTORY_LIMIT = 30;
+const CHAT_HISTORY_ROOM_LIMIT = 100;
+
+function sanitizeRoomChatText(value) {
+  if (typeof value !== 'string') return null;
+  const normalized = value.normalize('NFKC').replace(/[\\u0000-\\u001F\\u007F-\\u009F]/g, '').trim();
+  const chars = Array.from(normalized);
+  if (!chars.length || chars.length > CHAT_MESSAGE_LIMIT) return null;
+  return chars.join('');
+}
+
+function sendFriendStatus(code, status) {
+  const watchers = friendWatchers.get(code);
+  if (!watchers) return;
+  const payload = { code, username: status.username || '', online: !!status.online, roomCode: status.roomCode || null };
+  for (const watcherId of watchers) io.sockets.sockets.get(watcherId)?.emit('friendStatus', payload);
+}
+
+function removeFriendWatchers(socketId) {
+  for (const [code, watchers] of friendWatchers) {
+    watchers.delete(socketId);
+    if (!watchers.size) friendWatchers.delete(code);
+  }
+}
+
+function getRoomChatMessages(roomCode) {
+  return roomChatHistory.get(roomCode) || [];
+}
 
 function genServerCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -249,19 +280,11 @@ function serializePlayersInRoom(code) {
 }
 
 function broadcastPresence() {
-  const online = [];
+  // Friend presence is private: only sockets that explicitly watch a code receive it.
   codeToSocket.forEach((sid, code) => {
     const p = players.get(sid);
-    if (p) {
-      online.push({
-        code,
-        name: p.name,
-        roomCode: p.roomCode,
-        character: p.character
-      });
-    }
+    if (p) sendFriendStatus(code, { username: p.name, online: true, roomCode: p.roomCode });
   });
-  io.emit('presence', online);
 }
 
 function moveSocketToRoom(socket, roomCode) {
@@ -287,6 +310,7 @@ function moveSocketToRoom(socket, roomCode) {
 
   const world = worlds[roomCode];
   socket.emit('roomJoined', world);
+  socket.emit('roomChatHistory', getRoomChatMessages(roomCode));
   socket.emit('init', {
     id: socket.id,
     players: serializePlayersInRoom(roomCode)
@@ -362,7 +386,10 @@ io.on('connection', (socket) => {
     lastAbilityAt: 0,
     lastMissionAt: 0,
     lastInviteAt: 0,
-    lastHitAt: 0
+    lastHitAt: 0,
+    lastChatAt: 0,
+    chatWindowStartedAt: 0,
+    chatWindowCount: 0
   });
 
   // Drop malformed payloads and contain synchronous handler failures per socket event.
@@ -387,8 +414,6 @@ io.on('connection', (socket) => {
   // Kirim daftar dunia/server langsung saat connect biar tidak pernah kosong
   socket.emit('roomsList', publicRoomList());
   socket.emit('worldsList', publicRoomList());
-  socket.emit('presence', []);
-
   // ================= PROFIL AKUN =================
   function attachProfile(key, profile) {
     const p = players.get(socket.id);
@@ -463,7 +488,11 @@ io.on('connection', (socket) => {
   });
   // ================= TEMAN =================
   on('lookupFriend', ({ code }) => {
-    const c = String(code || '').toUpperCase();
+    const requester = players.get(socket.id);
+    const c = String(code || '').trim().toUpperCase();
+    if (!requester?.accountKey || !/^[A-Z0-9-]{4,12}$/.test(c)) {
+      return socket.emit('friendLookupResult', { code: c, username: '', online: false, roomCode: null });
+    }
     const sid = codeToSocket.get(c);
     const online = !!sid;
     let name = '';
@@ -489,7 +518,11 @@ io.on('connection', (socket) => {
   });
 
   on('watchFriend', ({ code }) => {
-    const c = String(code || '').toUpperCase();
+    const requester = players.get(socket.id);
+    const c = String(code || '').trim().toUpperCase();
+    if (!requester?.accountKey || !/^[A-Z0-9-]{4,12}$/.test(c)) return;
+    if (!friendWatchers.has(c)) friendWatchers.set(c, new Set());
+    friendWatchers.get(c).add(socket.id);
     const sid = codeToSocket.get(c);
     const online = !!sid;
     let name = '';
@@ -499,7 +532,7 @@ io.on('connection', (socket) => {
       name = p?.name || '';
       roomCode = p?.roomCode || null;
     }
-    socket.emit('friendStatus', { code: c, username: name, online, roomCode });
+    sendFriendStatus(c, { username: name, online, roomCode });
   });
 
   on('inviteFriend', ({ code, roomCode }) => {
@@ -631,6 +664,45 @@ io.on('connection', (socket) => {
     moveSocketToRoom(socket, c);
   });
 
+  on('sendRoomMessage', ({ text }) => {
+    const p = players.get(socket.id);
+    if (!p?.roomCode || !worlds[p.roomCode]) {
+      return socket.emit('roomChatError', 'Masuk ke server terlebih dahulu untuk mengirim pesan.');
+    }
+    const cleanText = sanitizeRoomChatText(text);
+    if (!cleanText) {
+      return socket.emit('roomChatError', 'Pesan harus berisi 1–180 karakter teks.');
+    }
+    const now = Date.now();
+    if (now - p.lastChatAt < 750) {
+      return socket.emit('roomChatError', 'Terlalu cepat. Tunggu sebentar sebelum mengirim lagi.');
+    }
+    if (now - p.chatWindowStartedAt >= 10000) {
+      p.chatWindowStartedAt = now;
+      p.chatWindowCount = 0;
+    }
+    if (p.chatWindowCount >= 6) {
+      return socket.emit('roomChatError', 'Batas chat tercapai. Coba lagi beberapa detik.');
+    }
+    p.lastChatAt = now;
+    p.chatWindowCount += 1;
+    const message = {
+      id: randomBytes(8).toString('hex'),
+      senderId: socket.id,
+      senderName: String(p.name || 'Player').slice(0, 16),
+      senderCode: p.code || null,
+      text: cleanText,
+      createdAt: now
+    };
+    const history = getRoomChatMessages(p.roomCode).concat(message).slice(-CHAT_HISTORY_LIMIT);
+    roomChatHistory.delete(p.roomCode);
+    roomChatHistory.set(p.roomCode, history);
+    while (roomChatHistory.size > CHAT_HISTORY_ROOM_LIMIT) {
+      roomChatHistory.delete(roomChatHistory.keys().next().value);
+    }
+    io.to(p.roomCode).emit('roomChatMessage', message);
+  });
+
   socket.on('leaveWorld', () => {
     const p = players.get(socket.id);
     if (!p || !p.roomCode) return;
@@ -639,7 +711,9 @@ io.on('connection', (socket) => {
     socket.leave(prev);
     socket.to(prev).emit('playerLeave', socket.id);
     p.roomCode = null;
+    socket.emit('roomChatHistory', []);
     broadcastRooms();
+    broadcastPresence();
   });
 
   // ================= KARAKTER & MOBIL =================
@@ -774,6 +848,7 @@ io.on('connection', (socket) => {
     if (p) {
       if (p.code && codeToSocket.get(p.code) === socket.id) {
         codeToSocket.delete(p.code);
+        sendFriendStatus(p.code, { username: p.name, online: false, roomCode: null });
       }
       if (p.roomCode) {
         activeRooms.get(p.roomCode)?.delete(socket.id);
@@ -784,6 +859,7 @@ io.on('connection', (socket) => {
       }
     }
     players.delete(socket.id);
+    removeFriendWatchers(socket.id);
     broadcastRooms();
     broadcastPresence();
   });
