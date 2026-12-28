@@ -199,10 +199,11 @@ try {
     assert.ok(vehiclePhysics.leftLoad < vehiclePhysics.rightLoad,
       'cornering should transfer suspension load between left and right wheels');
     const proceduralSurfaces = await page.evaluate(() => window.__AMBOX_TEST__.testProceduralSurfaceLibrary());
-    assert.deepEqual(proceduralSurfaces.keys, ['asphalt', 'concrete', 'paintedMetal', 'foliage', 'wetAsphalt']);
+    assert.deepEqual(proceduralSurfaces.keys, ['asphalt', 'concrete', 'paintedMetal', 'foliage', 'wetAsphalt', 'glass']);
     assert.equal(proceduralSurfaces.shared, true, 'procedural surface materials should be centrally shared');
+    assert.deepEqual(proceduralSurfaces.missingTextureKeys, [], 'every shared surface should retain its procedural texture');
     assert.equal(proceduralSurfaces.textureBacked, true, 'surface materials should reuse their roughness texture for subtle bump detail');
-    assert.deepEqual(proceduralSurfaces.textureSizes, Array(5).fill([64, 64]), 'surface maps should stay at a mobile-friendly 64px resolution');
+    assert.deepEqual(proceduralSurfaces.textureSizes, Array(6).fill([64, 64]), 'surface maps should stay at a mobile-friendly 64px resolution');
     assert.equal(proceduralSurfaces.repeatWrapping, true, 'procedural surface maps should tile');
     assert.equal(proceduralSurfaces.wetPhysical, true, 'wet asphalt should use a physical clearcoat material');
     assert.equal(proceduralSurfaces.glassTransparent, true, 'existing glass transparency should remain intact');
