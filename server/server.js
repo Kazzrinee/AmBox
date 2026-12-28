@@ -204,7 +204,7 @@ const CHAT_HISTORY_ROOM_LIMIT = 100;
 
 function sanitizeRoomChatText(value) {
   if (typeof value !== 'string') return null;
-  const normalized = value.normalize('NFKC').replace(/[\\u0000-\\u001F\\u007F-\\u009F]/g, '').trim();
+  const normalized = value.normalize('NFKC').replace(/[\u0000-\u001F\u007F-\u009F]/g, '').trim();
   const chars = Array.from(normalized);
   if (!chars.length || chars.length > CHAT_MESSAGE_LIMIT) return null;
   return chars.join('');
