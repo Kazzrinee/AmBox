@@ -8744,8 +8744,20 @@ function setupUI() {
     if (tabId === 'progress') renderMenuProgress();
     return true;
   }
-  document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
+  const menuTabButtons = [...document.querySelectorAll('.tab-btn[data-tab]')];
+  menuTabButtons.forEach((btn, index) => {
+    btn.tabIndex = index === 0 ? 0 : -1;
     btn.addEventListener('click', () => activateMenuTab(btn.dataset.tab));
+    btn.addEventListener('keydown', event => {
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const current = menuTabButtons.indexOf(btn);
+      const nextIndex = event.key === 'Home' ? 0
+        : event.key === 'End' ? menuTabButtons.length - 1
+        : (current + (event.key === 'ArrowRight' ? 1 : -1) + menuTabButtons.length) % menuTabButtons.length;
+      menuTabButtons[nextIndex].focus();
+      activateMenuTab(menuTabButtons[nextIndex].dataset.tab);
+    });
   });
   document.querySelectorAll('[data-go-tab]').forEach(btn => {
     btn.addEventListener('click', () => activateMenuTab(btn.dataset.goTab));
@@ -8862,8 +8874,11 @@ function setupUI() {
   // Map selection
   document.querySelectorAll('.map-card').forEach(card => {
     card.addEventListener('click', () => {
-      document.querySelectorAll('.map-card').forEach(c => c.classList.remove('active'));
-      card.classList.add('active');
+        document.querySelectorAll('.map-card').forEach(item => {
+        const active = item === card;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-pressed', String(active));
+      });
       selectedMap = card.dataset.map;
       worldConfig.mapId = selectedMap;
       worldConfig.theme = MAPS[selectedMap].theme;
