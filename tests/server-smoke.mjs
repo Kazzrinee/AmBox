@@ -87,6 +87,20 @@ try {
   assert.equal(roomList.find(room => room.code === world.code)?.players, 2,
     'full room should never exceed its configured player count');
 
+  const shotReceived = once(host, 'playerShoot');
+  guest.emit('shoot', { x: 1, y: 2, z: 3, dx: 0, dy: 0, dz: -1, injected: 'ignored' });
+  const [shooterId, shotPayload] = await shotReceived;
+  assert.equal(shooterId, guest.id);
+  assert.deepEqual(shotPayload, { x: 1, y: 2, z: 3, dx: 0, dy: 0, dz: -1 },
+    'server should forward only validated shot coordinates');
+
+  const abilityReceived = once(host, 'playerAbility');
+  guest.emit('useAbility', { ability: 'jett', x: 4, y: 5, z: 6, injected: 'ignored' });
+  const [abilityUserId, abilityPayload] = await abilityReceived;
+  assert.equal(abilityUserId, guest.id);
+  assert.deepEqual(abilityPayload, { ability: 'jett', x: 4, y: 5, z: 6 },
+    'server should forward only validated ability fields');
+
   const deniedUpdate = once(fullGuest, 'worldError');
   fullGuest.emit('updateWorld', { code: world.code, name: 'Hijacked World' });
   assert.match(await deniedUpdate, /pemilik akun/i, 'unauthenticated clients must not edit worlds');
