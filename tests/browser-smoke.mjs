@@ -177,6 +177,9 @@ try {
       'longitudinal weight transfer should load front and rear suspension differently');
     assert.ok(vehiclePhysics.leftLoad < vehiclePhysics.rightLoad,
       'cornering should transfer suspension load between left and right wheels');
+    const uiRefreshCadence = await page.evaluate(() => window.__AMBOX_TEST__.testGameUiRefreshCadence());
+    assert.deepEqual(uiRefreshCadence, [false, false, true, false, true],
+      'HUD and minimap refresh should run at a stable 10 Hz cadence without dropping elapsed time');
     const shotProjection = await page.evaluate(() => window.__AMBOX_TEST__.testShotTargetProjection());
     assert.equal(shotProjection.centered, 10,
       'centered targets should preserve the original shot distance');
