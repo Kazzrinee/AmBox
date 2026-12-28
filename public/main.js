@@ -3586,7 +3586,10 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           updateCourierContract(0.25);
           completed = activeCourierContract?.status === 'complete';
           reward = money - previousMoney;
+          completeCourierContract();
+          const duplicateReward = money - previousMoney - reward;
           elapsed = activeCourierContract?.elapsed ?? 0;
+          activeCourierContract.testDuplicateReward = duplicateReward;
         }
       } finally {
         clearCourierContractMarkers();
@@ -3606,6 +3609,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       }
       return {
         started, pickedUp, cargoAttached, cargoTransfersToReplacement, completed, reward, elapsed,
+        duplicateReward: activeCourierContract?.testDuplicateReward ?? 0,
         expectedReward: profile.reward + profile.timeBonus,
         mapId: profile.id
       };
@@ -6960,8 +6964,10 @@ function resetCourierContractForWorldChange() {
 }
 
 function completeCourierContract() {
-  if (!activeCourierContract || activeCourierContract.status !== 'active') return;
+  if (!activeCourierContract || activeCourierContract.status !== 'complete'
+    || activeCourierContract.rewardGranted) return;
   const contract = activeCourierContract;
+  contract.rewardGranted = true;
   const record = saveCourierRecord(contract.profile.id, contract.elapsed);
   const timeBonus = contract.elapsed <= contract.profile.bonusLimit
     ? contract.profile.timeBonus : 0;
