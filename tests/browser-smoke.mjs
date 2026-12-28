@@ -57,6 +57,24 @@ try {
   {
     const { page, pageErrors } = await openGame();
     assert.equal(await page.locator('#menu').isVisible(), true, 'menu should be visible on boot');
+    assert.equal(await page.locator('#room-chat-toggle-wrap').isVisible(), false,
+      'room chat must stay hidden before joining an online room');
+    const safeChat = await page.evaluate(() => {
+      const count = window.__AMBOX_TEST__.renderRoomChatForTest([{
+        senderName: '<img src=x onerror=alert(1)>',
+        senderCode: null,
+        text: '<script>alert(1)</script> & plain text',
+        createdAt: Date.now()
+      }]);
+      const log = document.querySelector('#room-chat-log');
+      return { count, htmlElements: log.querySelectorAll('img,script').length, text: log.textContent };
+    });
+    assert.equal(safeChat.count, 1, 'chat UI should render a valid message');
+    assert.equal(safeChat.htmlElements, 0, 'chat content must never create HTML elements');
+    assert.ok(safeChat.text.includes('<script>alert(1)</script> & plain text'),
+      'chat content should remain literal text');
+    assert.ok(safeChat.text.includes('<img src=x onerror=alert(1)>'),
+      'sender names must also be rendered as literal text');
     assert.equal(await page.evaluate(() => {
       const canvas = document.querySelector('#game-canvas');
       if (!canvas) return true;
