@@ -228,6 +228,15 @@ try {
     assert.equal(downtownSidewalks.finite, true, 'sidewalk transforms should remain finite');
     assert.equal(downtownSidewalks.bounds, true, 'sidewalk segments should stay inside the district bounds');
 
+    const downtownBuildingCollision = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownBuildingCollision());
+    assert.equal(downtownBuildingCollision.blockedInside, true, 'building collision should block the building footprint');
+    assert.equal(downtownBuildingCollision.blockedNearEdge, true, 'building collision should include the player radius');
+    assert.equal(downtownBuildingCollision.clearRoad, true, 'building collision should keep road space clear');
+    assert.equal(downtownBuildingCollision.clearSidewalk, true, 'building collision should preserve sidewalk clearance');
+    assert.ok(downtownBuildingCollision.worldColliderCount > 0, 'Downtown should register generated building colliders');
+    assert.equal(downtownBuildingCollision.worldCollidersFinite, true, 'generated building collider bounds should remain finite');
+    assert.equal(downtownBuildingCollision.finite, true, 'invalid collision query coordinates should fail open safely');
+
     const downtownChunks = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownSpatialChunks());
     assert.equal(downtownChunks.deterministic, true,
       'spatial chunk grouping should remain deterministic regardless of input order');
