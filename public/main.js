@@ -2394,7 +2394,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
     },
     testVehicleDrift() {
       const makeCar = (carType, grip) => ({
-        carType, grip, speed: 25, maxSpeed: 34, steer: 1, lateralSpeed: 0
+        carType, grip, speed: 31, maxSpeed: 34, steer: 1, lateralSpeed: 0
       });
       const e30 = makeCar('e30', 0.98);
       const supra = makeCar('supra', 1.08);
