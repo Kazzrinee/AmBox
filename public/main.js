@@ -1443,28 +1443,28 @@ function createCarModel(type = 'e30', colorKey = 'white') {
   instrumentPod.position.set(0.2, 1.11, 0.62);
   group.add(instrumentPod);
 
-  const steeringWheel = new THREE.Mesh(
+  const steeringWheel = new THREE.Group();
+  steeringWheel.name = 'vehicle-steering-wheel';
+  steeringWheel.position.set(0.32, 1.1, 0.56);
+  const steeringRing = new THREE.Mesh(
     new THREE.TorusGeometry(0.29, 0.035, 8, 24),
     cockpitAccentMaterial
   );
-  steeringWheel.name = 'vehicle-steering-wheel';
-  steeringWheel.position.set(0.32, 1.1, 0.56);
-  group.add(steeringWheel);
+  steeringWheel.add(steeringRing);
 
   const steeringHub = new THREE.Mesh(
     new THREE.CylinderGeometry(0.055, 0.055, 0.07, 12),
     cockpitAccentMaterial
   );
   steeringHub.rotation.x = Math.PI / 2;
-  steeringHub.position.set(0.32, 1.1, 0.56);
-  group.add(steeringHub);
+  steeringWheel.add(steeringHub);
 
   const steeringSpoke = new THREE.Mesh(
     new THREE.BoxGeometry(0.045, 0.25, 0.055),
     cockpitAccentMaterial
   );
-  steeringSpoke.position.set(0.32, 1.1, 0.56);
-  group.add(steeringSpoke);
+  steeringWheel.add(steeringSpoke);
+  group.add(steeringWheel);
 
   const brakeLightMaterial = new THREE.MeshStandardMaterial({
     color: 0x681318, emissive: 0xa20c14, emissiveIntensity: 0.3, roughness: 0.36
@@ -3318,6 +3318,21 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const reverseBrake = getVehicleLightState(-8, 1);
       const reversing = getVehicleLightState(-8, -1);
       const coasting = getVehicleLightState(12, 0);
+      const first = vehicles[0];
+      let activeBrake = false;
+      let activeReverse = false;
+      if (first) {
+        const previousBraking = first.braking;
+        const previousReversing = first.reversing;
+        first.braking = true;
+        first.reversing = true;
+        updateVehicleLighting();
+        activeBrake = first.brakeLightMaterial?.emissiveIntensity >= 2.3;
+        activeReverse = first.reverseLightMaterial?.emissiveIntensity >= 1.4;
+        first.braking = previousBraking;
+        first.reversing = previousReversing;
+        updateVehicleLighting();
+      }
       return {
         vehicleCount: vehicles.length,
         cockpitAssetsPresent: vehicles.length > 0 && vehicles.every(vehicle =>
@@ -3326,14 +3341,32 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         ),
         lightAssetsPresent: vehicles.length > 0 && vehicles.every(vehicle =>
           vehicle.headlight
+          && vehicle.headlightBulbMaterials?.length > 0
           && vehicle.brakeLightMaterial
           && vehicle.reverseLightMaterial
         ),
         forwardBrake: forwardBrake.braking && !forwardBrake.reversing,
         reverseBrake: reverseBrake.braking && reverseBrake.reversing,
         reverseLamp: reversing.reversing && !reversing.braking,
-        coastingNoBrake: !coasting.braking && !coasting.reversing
+        coastingNoBrake: !coasting.braking && !coasting.reversing,
+        brakeLampBrightens: activeBrake,
+        reverseLampBrightens: activeReverse,
+        headlightMatchesTheme: !!first && Math.abs(
+          first.headlight.intensity - first.headlightBaseIntensity * getVehicleNightAmount()
+        ) < 0.001
       };
+    },
+    testVehicleCameraYaw() {
+      const cases = [
+        { world: 1.2, vehicle: -0.8 },
+        { world: -2.7, vehicle: 2.1 },
+        { world: 3.12, vehicle: -3.05 }
+      ];
+      return cases.every(({ world, vehicle }) => {
+        const local = getVehicleLocalCameraYaw(world, vehicle);
+        const restored = getVehicleWorldCameraYaw(local, vehicle);
+        return Math.abs(normalizeVehicleCameraYaw(restored - world)) < 0.000001;
+      });
     },
     testVehicleExitSafety() {
       const fakeVehicle = {
@@ -4719,9 +4752,22 @@ function resetModeSwitchInputs() {
   if (joystickKnob) joystickKnob.style.transform = 'translate(-50%, -50%)';
 }
 
+function normalizeVehicleCameraYaw(angle) {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+function getVehicleLocalCameraYaw(worldYaw, vehicleYaw) {
+  return normalizeVehicleCameraYaw(worldYaw - vehicleYaw);
+}
+
+function getVehicleWorldCameraYaw(localYaw, vehicleYaw) {
+  return normalizeVehicleCameraYaw(localYaw + vehicleYaw);
+}
+
 function enterVehicle(v) {
   if (!v || !v.group || !localRig || inVehicle) return false;
   resetModeSwitchInputs();
+  yaw = getVehicleLocalCameraYaw(yaw, v.group.rotation.y);
   inVehicle = v;
   v.occupied = true;
   localRig.root.visible = false;
@@ -4758,6 +4804,7 @@ function exitVehicle() {
   }
 
   resetModeSwitchInputs();
+  yaw = getVehicleWorldCameraYaw(yaw, v.group.rotation.y);
   localRig.root.position.set(exitPos.x, 0, exitPos.z);
   localRig.root.rotation.y = v.group.rotation.y;
   localRig.root.visible = true;
@@ -4767,6 +4814,8 @@ function exitVehicle() {
   v.occupied = false;
   v.speed = 0;
   v.lateralSpeed = 0;
+  v.braking = false;
+  v.reversing = false;
   inVehicle = null;
   showToast('Keluar dari kendaraan');
   updateHUD();
@@ -5236,6 +5285,7 @@ function updateVehicle(dt) {
     : 0;
 
   v.steer = THREE.MathUtils.lerp(v.steer, steerIn, Math.min(1, dt * 10));
+  if (v.steeringWheel) v.steeringWheel.rotation.z = -v.steer * 0.58;
 
   if (Math.abs(v.speed) > 0.4) {
     const dir = v.speed > 0 ? 1 : -1;
@@ -5293,7 +5343,7 @@ function updateVehicle(dt) {
   vehicleSeatOffsetScratch.set(0.32, 1.38, 0.15).applyQuaternion(v.group.quaternion);
   camera.position.copy(v.group.position).add(vehicleSeatOffsetScratch);
   camera.rotation.order = 'YXZ';
-  camera.rotation.y = yaw;
+  camera.rotation.y = getVehicleWorldCameraYaw(yaw, v.group.rotation.y);
   camera.rotation.x = pitch;
   camera.rotation.z = 0;
 
