@@ -143,7 +143,15 @@ let mobilePerfWindowStart = 0;
 let mobilePerfFrameCount = 0;
 let mobilePerfTotalMs = 0;
 let lastMobileFrameAt = 0;
-let mobileUiAccumulator = 0;
+let gameUiAccumulator = 0;
+const GAME_UI_REFRESH_INTERVAL = 0.1;
+
+function shouldRefreshGameUI(dt) {
+  gameUiAccumulator += Math.max(0, Number.isFinite(dt) ? dt : 0);
+  if (gameUiAccumulator < GAME_UI_REFRESH_INTERVAL) return false;
+  gameUiAccumulator %= GAME_UI_REFRESH_INTERVAL;
+  return true;
+}
 
 // Opt-in diagnostics: append ?perf=1 to the game URL.
 const perfDiagnosticsEnabled = new URLSearchParams(window.location.search).get('perf') === '1';
@@ -2709,6 +2717,15 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         railTraction,
         asphaltTraction
       };
+    },
+    testGameUiRefreshCadence() {
+      const previousAccumulator = gameUiAccumulator;
+      try {
+        gameUiAccumulator = 0;
+        return [0.04, 0.04, 0.04, 0.07, 0.02].map(shouldRefreshGameUI);
+      } finally {
+        gameUiAccumulator = previousAccumulator;
+      }
     },
     testShotTargetProjection() {
       const start = new THREE.Vector3(0, 1, 0);
@@ -5626,16 +5643,11 @@ function animate() {
   updatePickups(dt);
   updateWeatherFX(dt);
   checkMission();
-  if (!isTouchDevice) {
+  // DOM HUD and canvas minimap are presentation work, not simulation work.
+  // Refresh at 10 Hz on both platforms instead of repainting every desktop frame.
+  if (shouldRefreshGameUI(dt)) {
     drawMinimap();
     updateHUD();
-  } else {
-    mobileUiAccumulator += dt;
-    if (mobileUiAccumulator >= 0.12) {
-      mobileUiAccumulator = 0;
-      drawMinimap();
-      updateHUD();
-    }
   }
 
   renderAdvancedGraphics(dt, camera, renderer, scene);
