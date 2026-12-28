@@ -491,6 +491,9 @@ try {
     assert.equal(mapCollision.finite, true, mapId + ' building collider bounds should be finite');
     assert.equal(mapCollision.centerBlocked, true, mapId + ' should block movement through a building');
     assert.equal(mapCollision.spawnClear, true, mapId + ' should keep the starting road clear');
+    assert.equal(mapCollision.sweptStartClear, true, mapId + ' should expose a safe approach to test a building collider');
+    assert.equal(mapCollision.sweptMovementBlocked, true, mapId + ' swept movement should stop at a real building collider');
+    assert.equal(mapCollision.sweptCameraClear, true, mapId + ' stopped first-person camera position should remain outside the collider');
     const ambientEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
     assert.equal(ambientEvent.built, true, mapId + ' should build its ambient event');
     assert.equal(ambientEvent.mapId, mapId);
