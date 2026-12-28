@@ -173,9 +173,10 @@ try {
   assert.equal(await boundsRejected, true, 'server should reject positions outside world bounds');
 
   const recoveredMove = once(host, 'playerMove');
-  guest.emit('move', { x: 7, y: 0, z: 0, yaw: 0, inVehicle: false });
+  guest.emit('move', { x: 7, y: 0, z: 0, yaw: Math.PI * 101, inVehicle: false });
   const [, recoveredPayload] = await recoveredMove;
   assert.equal(recoveredPayload.x, 7, 'valid movement should resume after rejected payloads');
+  assert.equal(Math.abs(recoveredPayload.yaw) <= Math.PI, true, 'server should normalize large finite yaw values');
 
   const fullGuest = await connect(url); sockets.push(fullGuest);
   const fullError = once(fullGuest, 'joinError');
