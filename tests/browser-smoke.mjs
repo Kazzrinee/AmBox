@@ -237,6 +237,26 @@ try {
     assert.equal(downtownAlleys.plazaClear, true, 'downtown alleys should not overlap the landmark plaza');
     assert.equal(downtownAlleys.bothAxes, true, 'downtown alleys should connect blocks along both axes');
 
+    const downtownChunks = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownSpatialChunks());
+    assert.ok(downtownChunks.count > 0 && downtownChunks.count <= 16,
+      'downtown buildings should be partitioned into a bounded 4x4 spatial grid');
+    assert.equal(downtownChunks.builtCount, downtownChunks.count,
+      'every spatial chunk descriptor should have a matching render group');
+    assert.equal(downtownChunks.stableIds, true,
+      'spatial chunk IDs should be deterministic for the same seeded building layout');
+    assert.equal(downtownChunks.uniqueIds, true,
+      'spatial chunk IDs should be unique');
+    assert.equal(downtownChunks.bounded, true,
+      'spatial chunks should remain inside the Downtown district grid');
+    assert.equal(downtownChunks.finiteCenters, true,
+      'spatial chunk centers should remain finite');
+    assert.ok(downtownChunks.buildingCount > 0,
+      'spatial chunks should retain all generated Downtown buildings');
+    assert.equal(downtownChunks.visibilityHysteresis, true,
+      'chunk visibility should use stable enter and exit distances');
+    assert.equal(downtownChunks.groupsNamed, true,
+      'render groups should expose stable chunk identifiers');
+
     const downtownPlaza = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownLandmarkPlaza());
     assert.deepEqual(downtownPlaza.center, [30, 30], 'downtown landmark plaza should use its deterministic reserved location');
     assert.equal(downtownPlaza.footprint, 18, 'downtown landmark plaza should stay within its planned footprint');
