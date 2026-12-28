@@ -197,6 +197,9 @@ try {
     assert.equal(drivingTrialEntryGate.requiresVehicle, true, 'Downtown driving trial should require a vehicle');
     assert.equal(drivingTrialEntryGate.offlineOnly, true, 'Downtown driving trial rewards should remain local until server validation exists');
     assert.equal(await page.locator('#btn-driving-trial').isVisible(), true, 'driving trial should be available in the in-game quick controls');
+    const drivingTrialWorldReset = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialWorldReset());
+    assert.equal(drivingTrialWorldReset.cancelled, true, 'rebuilding the selected world should cancel an active driving trial');
+    assert.equal(drivingTrialWorldReset.clearedMarkers, true, 'rebuilding the selected world should dispose old checkpoint markers');
     const drivingTrialRun = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialRun());
     assert.equal(drivingTrialRun.started, true, 'driving trial should start when a vehicle is occupied');
     assert.equal(drivingTrialRun.completed, true, 'driving trial should complete after all Downtown checkpoints');
