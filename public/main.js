@@ -2126,6 +2126,34 @@ function getTrafficFollowingSpeed(car, cars) {
   return Math.min(car.cruiseSpeed, Math.sqrt(2 * 5.5 * brakingDistance));
 }
 
+function getTrafficPedestrianYieldSpeed(car, pedestrians) {
+  if (!pedestrians?.length) return car.cruiseSpeed;
+  const position = car.axis === 'z' ? car.z : car.x;
+  let targetSpeed = car.cruiseSpeed;
+
+  for (let i = 0; i < pedestrians.length; i++) {
+    const pedestrian = pedestrians[i];
+    if (!pedestrian.crossing) continue;
+    const perpendicular = car.axis === 'z' ? 'x' : 'z';
+    if (pedestrian.axis !== perpendicular) continue;
+
+    const crossingCoordinate = pedestrian.fixed;
+    const pedestrianAcross = pedestrian.position;
+    const carAcross = car.axis === 'z' ? car.x : car.z;
+    if (Math.abs(pedestrianAcross - carAcross) > 2.6) continue;
+
+    const gap = (crossingCoordinate - position) * car.direction;
+    if (gap <= 0 || gap > 24) continue;
+
+    const clearance = 4.8;
+    const brakingDistance = Math.max(0, gap - clearance);
+    const yieldSpeed = Math.sqrt(2 * 7.5 * brakingDistance);
+    targetSpeed = Math.min(targetSpeed, yieldSpeed);
+  }
+
+  return targetSpeed;
+}
+
 function updateAmbientTraffic(dt) {
   if (!ambientTraffic) return;
   updateDowntownTrafficSignal(dt);
@@ -2140,7 +2168,10 @@ function updateAmbientTraffic(dt) {
     const position = car.axis === 'z' ? car.z : car.x;
     const distanceToStop = car.direction > 0 ? 6.6 - position : position + 6.6;
     const greenForLane = phase.axis === car.axis && phase.aspect === 'green';
-    let targetSpeed = Math.min(car.cruiseSpeed, getTrafficFollowingSpeed(car, cars));
+    let targetSpeed = Math.min(
+      getTrafficFollowingSpeed(car, cars),
+      getTrafficPedestrianYieldSpeed(car, ambientCrossingPedestrians)
+    );
 
     // Berhenti sebelum garis henti; kendaraan yang sudah masuk simpang tetap mengosongkannya.
     if (!greenForLane && distanceToStop > 0) {
@@ -2385,6 +2416,28 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           position: pedestrian.position,
           crossing: pedestrian.crossing
         }))
+      };
+    },
+    testTrafficPedestrianYield() {
+      const car = { axis: 'z', x: -3.5, z: 0, direction: 1, cruiseSpeed: 10 };
+      const crossing = { axis: 'x', fixed: 9.2, position: -3.5, crossing: true };
+      const waiting = { axis: 'x', fixed: 9.2, position: -3.5, crossing: false };
+      const outsideLane = { axis: 'x', fixed: 9.2, position: 4.5, crossing: true };
+      const approaching = getTrafficPedestrianYieldSpeed(car, [crossing]);
+      const noActiveCrossing = getTrafficPedestrianYieldSpeed(car, [waiting]);
+      const noLaneConflict = getTrafficPedestrianYieldSpeed(car, [outsideLane]);
+      const nearCrosswalk = getTrafficPedestrianYieldSpeed(
+        { ...car, z: 5.0 },
+        [crossing]
+      );
+      const passedCrosswalk = getTrafficPedestrianYieldSpeed(
+        { ...car, z: 12 },
+        [crossing]
+      );
+      return {
+        approaching, noActiveCrossing, noLaneConflict, nearCrosswalk, passedCrosswalk,
+        finite: [approaching, noActiveCrossing, noLaneConflict, nearCrosswalk, passedCrosswalk]
+          .every(Number.isFinite)
       };
     },
     testTrafficFollowing() {
