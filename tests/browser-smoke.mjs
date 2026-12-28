@@ -151,6 +151,13 @@ try {
     assert.equal(trafficCollision.speedAfterCooldownGuard, trafficCollision.speedAfterImpact,
       'cooldown should prevent repeated impact speed loss');
     assert.equal(trafficCollision.finite, true, 'collision response should keep finite physics state');
+    const collisionCooldown = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleCollisionCooldownFrameRate());
+    assert.equal(collisionCooldown.collisions, 0,
+      'separated traffic should not register a collision while checking cooldown decay');
+    assert.ok(Math.abs(collisionCooldown.cooldownAfterFrame - 0.304) < 1e-9,
+      'collision cooldown should decay once per frame, not once per traffic vehicle');
+    assert.equal(collisionCooldown.finite, true,
+      'collision cooldown should remain finite with multiple traffic vehicles');
     const driftHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleDrift());
     assert.ok(driftHandling.peak.hellcat > driftHandling.peak.e30,
       'Hellcat should have a more expressive drift response than E30');
