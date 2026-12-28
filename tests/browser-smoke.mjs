@@ -165,6 +165,17 @@ try {
       'vehicle should not cross a building wall');
     assert.equal(vehicleBuilding.finite, true,
       'vehicle building collision should keep finite coordinates');
+    const playerBuilding = await page.evaluate(() => window.__AMBOX_TEST__.testPlayerBuildingCollision());
+    assert.equal(playerBuilding.collisionDetected, true,
+      'player movement should detect a thin wall between frames');
+    assert.equal(playerBuilding.endpointIsClear, true,
+      'swept collision regression should cover a clear endpoint beyond the wall');
+    assert.equal(playerBuilding.doesNotTunnel, true,
+      'player and first-person camera should not tunnel through a thin building wall');
+    assert.equal(playerBuilding.cameraRemainsOutside, true,
+      'first-person camera position should remain outside the building collider');
+    assert.equal(playerBuilding.finite, true,
+      'player swept collision should keep finite coordinates');
     const vehicleExit = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleExitSafety());
     assert.equal(vehicleExit.fallbackFound, true,
       'vehicle exit should find another side when the preferred side is blocked');
