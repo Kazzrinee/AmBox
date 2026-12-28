@@ -2623,18 +2623,23 @@ function shoot() {
   updateHUD();
 }
 
+function disposeTransientMesh(mesh) {
+  if (!mesh) return;
+  scene.remove(mesh);
+  mesh.geometry?.dispose();
+  if (Array.isArray(mesh.material)) {
+    for (const material of mesh.material) material?.dispose();
+  } else {
+    mesh.material?.dispose();
+  }
+}
+
 function updateTracersAndParticles(dt) {
   for (let i = tracers.length - 1; i >= 0; i--) {
-    tracers[i].life -= dt;
-    if (tracers[i].life <= 0) {
-      const mesh = tracers[i].mesh;
-      scene.remove(mesh);
-      mesh.geometry?.dispose();
-      if (Array.isArray(mesh.material)) {
-        for (const material of mesh.material) material?.dispose();
-      } else {
-        mesh.material?.dispose();
-      }
+    const tracer = tracers[i];
+    tracer.life -= dt;
+    if (tracer.life <= 0) {
+      disposeTransientMesh(tracer.mesh);
       tracers.splice(i, 1);
     }
   }
@@ -2644,7 +2649,10 @@ function updateTracersAndParticles(dt) {
     p.vel.y -= 12 * dt;
     p.mesh.position.addScaledVector(p.vel, dt);
     p.mesh.rotation.x += p.spin * dt;
-    if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+    if (p.life <= 0) {
+      disposeTransientMesh(p.mesh);
+      particles.splice(i, 1);
+    }
   }
   for (let i = casings.length - 1; i >= 0; i--) {
     const c = casings[i];
@@ -2657,7 +2665,10 @@ function updateTracersAndParticles(dt) {
       c.mesh.position.y = 0.03;
       c.vel.set(0, 0, 0);
     }
-    if (c.life <= 0) { scene.remove(c.mesh); casings.splice(i, 1); }
+    if (c.life <= 0) {
+      disposeTransientMesh(c.mesh);
+      casings.splice(i, 1);
+    }
   }
   if (localPlayer && localPlayer.shootCooldown > 0) localPlayer.shootCooldown -= dt;
 }
