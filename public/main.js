@@ -778,6 +778,7 @@ const DISCOVERY_KEY = 'ambox_discoveries_v1';
 const DISCOVERY_RADIUS = 8;
 // Points lie on each map's main road (same axis as its courier contract).
 const DISCOVERY_OFFSETS = Object.freeze([-84, -42, 42, 84]);
+let discoveryMarkers = [];
 let discoveries = (() => {
   try {
     const stored = JSON.parse(localStorage.getItem(DISCOVERY_KEY) || '{}');
@@ -1954,6 +1955,7 @@ function buildWorld() {
   buildDowntownPedestrians();
   if (mapId === 'downtown') buildDowntownCrossingPedestrians();
   buildMapAmbientEvent(mapId);
+  buildDiscoveryMarkers(mapId);
 
   // Awan map siang dan dunia dinamis.
   if ((worldConfig.theme === 'day' || worldConfig.theme === 'dynamic') && !isTouchDevice) {
@@ -3483,8 +3485,26 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const axis = COURIER_CONTRACT_PROFILES[mapId].axis;
       return {
         hit: findDiscovery(mapId, axis === 'x' ? 42 : 0, axis === 'z' ? 42 : 0),
-        miss: findDiscovery(mapId, 500, 500)
+        miss: findDiscovery(mapId, 500, 500),
+        markerCount: discoveryMarkers.length,
+        visibleCount: discoveryMarkers.filter(marker => marker.visible).length,
+        markerOrder: discoveryMarkers.every((marker, index) => marker.userData.discoveryIndex === index)
       };
+    },
+    testDiscoveryPersistence() {
+      const mapId = worldConfig.mapId;
+      const previous = [...(discoveries[mapId] || [])];
+      const stored = localStorage.getItem(DISCOVERY_KEY);
+      const first = recordDiscovery(mapId, 0);
+      const duplicateRejected = !recordDiscovery(mapId, 0);
+      const persisted = JSON.parse(localStorage.getItem(DISCOVERY_KEY) || '{}')?.[mapId]?.includes(0) === true;
+      discoveries[mapId] = previous;
+      try {
+        if (stored === null) localStorage.removeItem(DISCOVERY_KEY);
+        else localStorage.setItem(DISCOVERY_KEY, stored);
+      } catch {}
+      if (discoveryMarkers[0]) discoveryMarkers[0].visible = !previous.includes(0);
+      return { first, duplicateRejected, persisted, restored: discoveries[mapId].length === previous.length };
     },
     testCourierContractSystems() {
       const mapIds = Object.keys(COURIER_CONTRACT_PROFILES);
@@ -7018,17 +7038,75 @@ function findDiscovery(mapId, x, z) {
     Math.hypot(x - (axis === 'x' ? offset : 0), z - (axis === 'z' ? offset : 0)) <= DISCOVERY_RADIUS);
 }
 
+function buildDiscoveryMarkers(mapId) {
+  discoveryMarkers = [];
+  const profile = COURIER_CONTRACT_PROFILES[mapId];
+  if (!profile || !worldGroup) return;
+  const color = mapId === 'hillside' ? 0x82e6a8 : mapId === 'railway' ? 0xf2c36d : 0x83b8ff;
+  const found = new Set(discoveries[mapId] || []);
+
+  for (let index = 0; index < DISCOVERY_OFFSETS.length; index++) {
+    const offset = DISCOVERY_OFFSETS[index];
+    const marker = new THREE.Group();
+    marker.name = 'ambox-discovery-' + mapId + '-' + index;
+    marker.userData.discoveryIndex = index;
+    marker.position.set(profile.axis === 'x' ? offset : 0, 0, profile.axis === 'z' ? offset : 0);
+
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.05, 0.105, 7, 24),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.16;
+    marker.add(ring);
+
+    const beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.14, 2.25, 8),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.58, depthWrite: false })
+    );
+    beacon.position.y = 1.25;
+    marker.add(beacon);
+
+    const crown = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.42, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff, emissive: color, emissiveIntensity: 1.25,
+        metalness: 0.18, roughness: 0.3
+      })
+    );
+    crown.position.y = 2.55;
+    marker.add(crown);
+
+    marker.visible = !found.has(index);
+    worldGroup.add(marker);
+    discoveryMarkers.push(marker);
+  }
+}
+
+function recordDiscovery(mapId, index) {
+  if (!Object.prototype.hasOwnProperty.call(COURIER_CONTRACT_PROFILES, mapId)
+    || !Number.isInteger(index) || index < 0 || index >= DISCOVERY_OFFSETS.length) return false;
+  const found = discoveries[mapId] || [];
+  if (found.includes(index)) return false;
+  discoveries[mapId] = [...found, index].sort((a, b) => a - b);
+  try { localStorage.setItem(DISCOVERY_KEY, JSON.stringify(discoveries)); } catch {}
+  if (mapId === worldConfig.mapId) {
+    const marker = discoveryMarkers[index];
+    if (marker) marker.visible = false;
+  }
+  return true;
+}
+
 function updateDiscovery() {
   if (mode !== 'local' || downtownInteriorActive) return;
   const position = inVehicle?.group?.position || localRig?.root?.position;
   if (!position) return;
   const mapId = worldConfig.mapId;
   const index = findDiscovery(mapId, position.x, position.z);
-  const found = discoveries[mapId] || [];
-  if (index < 0 || found.includes(index)) return;
-  discoveries[mapId] = [...found, index];
-  try { localStorage.setItem(DISCOVERY_KEY, JSON.stringify(discoveries)); } catch {}
-  showToast('Lokasi ditemukan ' + discoveries[mapId].length + '/' + DISCOVERY_OFFSETS.length);
+  if (index < 0 || !recordDiscovery(mapId, index)) return;
+  const count = discoveries[mapId]?.length || 0;
+  showToast('Lokasi ditemukan ' + count + '/' + DISCOVERY_OFFSETS.length);
+  updateHUD();
 }
 
 function updateCourierContract(dt) {
@@ -7278,6 +7356,13 @@ function updateHUD() {
     drivingTrialButton.textContent = activeDrivingTrial?.status === 'active'
       ? 'Batalkan Rute' : activeDrivingTrial?.status === 'complete' ? 'Ulangi Rute' : 'Rute';
   }
+  const discoveryBar = $('discovery-bar');
+  if (discoveryBar) {
+    const foundCount = (discoveries[worldConfig.mapId] || []).length;
+    discoveryBar.textContent = 'Eksplorasi ' + foundCount + '/' + DISCOVERY_OFFSETS.length;
+    discoveryBar.classList.toggle('complete', foundCount === DISCOVERY_OFFSETS.length);
+  }
+
   const courierBar = $('courier-bar');
   if (courierBar) {
     if (!activeCourierContract) {
