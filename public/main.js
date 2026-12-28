@@ -779,6 +779,18 @@ const DISCOVERY_RADIUS = 8;
 // Points lie on each map's main road (same axis as its courier contract).
 const DISCOVERY_OFFSETS = Object.freeze([-84, -42, 42, 84]);
 let discoveryMarkers = [];
+const MISSION_PROGRESS_KEY = 'ambox_mission_progress_v1';
+let missionProgress = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(MISSION_PROGRESS_KEY) || '{}');
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+    return Object.fromEntries(Object.entries(stored)
+      .filter(([scope, ids]) => typeof scope === 'string' && scope.length <= 80 && Array.isArray(ids))
+      .map(([scope, ids]) => [scope, [...new Set(ids.filter(id => typeof id === 'string' && /^[a-z0-9_-]{1,32}$/i.test(id)))]]));
+  } catch {
+    return {};
+  }
+})();
 let discoveries = (() => {
   try {
     const stored = JSON.parse(localStorage.getItem(DISCOVERY_KEY) || '{}');
@@ -3505,6 +3517,32 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       } catch {}
       if (discoveryMarkers[0]) discoveryMarkers[0].visible = !previous.includes(0);
       return { first, duplicateRejected, persisted, restored: discoveries[mapId].length === previous.length };
+    },
+    testMissionProgressPersistence() {
+      const mapId = worldConfig.mapId;
+      const modeId = worldConfig.mode;
+      const list = getActiveMissions();
+      const scope = getMissionProgressScope(mapId, modeId);
+      const previous = missionProgress[scope] ? [...missionProgress[scope]] : null;
+      const stored = localStorage.getItem(MISSION_PROGRESS_KEY);
+      const firstMissionId = list[0]?.id;
+      const first = recordMissionCompletion(firstMissionId, mapId, modeId);
+      const duplicateRejected = !recordMissionCompletion(firstMissionId, mapId, modeId);
+      const persisted = getCompletedMissionIds(mapId, modeId).includes(firstMissionId);
+      const nextIndex = getNextMissionIndex(0, list, getCompletedMissionIds(mapId, modeId));
+      const otherMapId = mapId === 'hillside' ? 'railway' : 'hillside';
+      const isolatedByMap = !getCompletedMissionIds(otherMapId, modeId).includes(firstMissionId);
+      if (previous === null) delete missionProgress[scope];
+      else missionProgress[scope] = previous;
+      try {
+        if (stored === null) localStorage.removeItem(MISSION_PROGRESS_KEY);
+        else localStorage.setItem(MISSION_PROGRESS_KEY, stored);
+      } catch {}
+      return {
+        first, duplicateRejected, persisted, nextIndex,
+        isolatedByMap, invalidRejected: !recordMissionCompletion('unknown-mission', mapId, modeId),
+        restored: (missionProgress[scope] || []).length === (previous || []).length
+      };
     },
     testCourierContractSystems() {
       const mapIds = Object.keys(COURIER_CONTRACT_PROFILES);
@@ -6741,9 +6779,41 @@ function getActiveMissions() {
   return FREE_MISSIONS;
 }
 
+function getMissionProgressScope(mapId = worldConfig.mapId, modeId = worldConfig.mode) {
+  return String(mapId || 'hillside') + ':' + String(modeId || 'free');
+}
+
+function getCompletedMissionIds(mapId = worldConfig.mapId, modeId = worldConfig.mode) {
+  return missionProgress[getMissionProgressScope(mapId, modeId)] || [];
+}
+
+function saveMissionProgress() {
+  try { localStorage.setItem(MISSION_PROGRESS_KEY, JSON.stringify(missionProgress)); } catch {}
+}
+
+function recordMissionCompletion(missionId, mapId = worldConfig.mapId, modeId = worldConfig.mode) {
+  const knownMission = [...STORY_MISSIONS, ...FREE_MISSIONS, ...SANDBOX_MISSIONS]
+    .some(mission => mission.id === missionId);
+  if (!knownMission) return false;
+  const scope = getMissionProgressScope(mapId, modeId);
+  const completed = missionProgress[scope] || [];
+  if (completed.includes(missionId)) return false;
+  missionProgress[scope] = [...completed, missionId];
+  saveMissionProgress();
+  return true;
+}
+
+function getNextMissionIndex(startIndex, list, completed = getCompletedMissionIds()) {
+  if (!Array.isArray(list)) return 0;
+  let index = Math.max(0, Math.floor(Number(startIndex) || 0));
+  while (index < list.length && completed.includes(list[index]?.id)) index++;
+  return Math.min(index, list.length);
+}
+
 function startMission(index = 0) {
   clearMissionMarkers();
   const list = getActiveMissions();
+  index = getNextMissionIndex(index, list);
   if (index >= list.length) {
     currentMission = null;
     showToast('👑 Semua misi selesai!');
@@ -6804,7 +6874,8 @@ function clearMissionMarkers() {
 function completeMission() {
   if (!currentMission) return;
   money += currentMission.reward;
-  showToast(`✅ Misi selesai! +$${currentMission.reward}`);
+  recordMissionCompletion(currentMission.id);
+  showToast(`✅ Misi selesai! +${currentMission.reward}`);
   if (mode === 'online' && socket && socket.connected) {
     socket.emit('missionComplete', currentMission.id);
   }
@@ -7345,9 +7416,13 @@ function updateHUD() {
       let extra = '';
       if (currentMission.type === 'kill') extra = ` (${currentMission.kills || 0}/${currentMission.count})`;
       if (currentMission.type === 'barrels') extra = ` (${currentMission.barrelCount || 0}/${currentMission.count})`;
-      missionBar.textContent = `🎯 ${currentMission.name}${extra} (+${currentMission.reward})`;
+      const list = getActiveMissions();
+      const completedCount = getCompletedMissionIds().filter(id => list.some(mission => mission.id === id)).length;
+      missionBar.textContent = `🎯 ${completedCount}/${list.length} | ${currentMission.name}${extra} (+${currentMission.reward})`;
     } else {
-      missionBar.textContent = '✅ Semua misi selesai!';
+      const list = getActiveMissions();
+      const completedCount = getCompletedMissionIds().filter(id => list.some(mission => mission.id === id)).length;
+      missionBar.textContent = 'Semua misi selesai! (' + completedCount + '/' + list.length + ')';
     }
   }
 
