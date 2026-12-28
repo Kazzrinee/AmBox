@@ -141,6 +141,7 @@ const DEFAULT_WORLDS = {
 // ================= PERSISTENCE =================
 let worlds = {};
 let profiles = Object.create(null);
+let profilesLoadError = false;
 const hasProfile = key => Object.hasOwn(profiles, key);
 
 function loadData() {
@@ -155,22 +156,39 @@ function loadData() {
     saveWorlds();
   }
 
-  try {
-    if (fs.existsSync(PROFILES_FILE)) {
+  profiles = Object.create(null);
+  profilesLoadError = false;
+  if (fs.existsSync(PROFILES_FILE)) {
+    try {
       const loadedProfiles = JSON.parse(fs.readFileSync(PROFILES_FILE, 'utf8'));
       if (!loadedProfiles || typeof loadedProfiles !== 'object' || Array.isArray(loadedProfiles)) {
         throw new TypeError('Profile data must be a JSON object');
       }
       profiles = Object.assign(Object.create(null), loadedProfiles);
+    } catch (error) {
+      // Preserve the source file and block profile writes until manual recovery.
+      profiles = Object.create(null);
+      profilesLoadError = true;
+      console.error(JSON.stringify({
+        event: 'profile_store_load_failed',
+        message: error instanceof Error ? error.message : 'Invalid profile data'
+      }));
     }
-  } catch { profiles = Object.create(null); }
+  }
 }
 
 function saveWorlds() {
   try { writeJsonAtomic(WORLDS_FILE, worlds); } catch (e) { console.warn('saveWorlds:', e.message); }
 }
 function saveProfiles() {
-  try { writeJsonAtomic(PROFILES_FILE, profiles); } catch (e) { console.warn('saveProfiles:', e.message); }
+  if (profilesLoadError) return false;
+  try {
+    writeJsonAtomic(PROFILES_FILE, profiles);
+    return true;
+  } catch {
+    console.warn(JSON.stringify({ event: 'profile_store_save_failed' }));
+    return false;
+  }
 }
 loadData();
 
@@ -341,6 +359,7 @@ io.on('connection', (socket) => {
   }
   function emitProfile(key, eventName) { socket.emit(eventName || 'profileLoaded', publicProfile(profiles[key])); broadcastPresence(); }
   on('authenticateProfile', ({ username, password, code } = {}) => {
+    if (profilesLoadError) return socket.emit('profileError', 'Penyimpanan profil bermasalah; data tidak diubah.');
     const uname = String(username || '').trim();
     const pass = String(password || '');
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
@@ -358,6 +377,7 @@ io.on('connection', (socket) => {
     attachProfile(key, profile); saveProfiles(); emitProfile(key, 'profileLoaded');
   });
   on('registerProfile', ({ username, password, code } = {}) => {
+    if (profilesLoadError) return socket.emit('profileError', 'Penyimpanan profil bermasalah; data tidak diubah.');
     const uname = String(username || '').trim(); const pass = String(password || '');
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
     if (pass.length < 3 || pass.length > 128) return socket.emit('profileError', 'Password tidak valid');
@@ -367,6 +387,7 @@ io.on('connection', (socket) => {
     attachProfile(key, profiles[key]); saveProfiles(); emitProfile(key, 'profileSaved');
   });
   on('loginProfile', ({ username, password } = {}) => {
+    if (profilesLoadError) return socket.emit('profileError', 'Penyimpanan profil bermasalah; data tidak diubah.');
     const uname = String(username || '').trim();
     const pass = String(password || '');
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname) || pass.length < 3 || pass.length > 128) {
@@ -384,6 +405,7 @@ io.on('connection', (socket) => {
     emitProfile(key, 'profileLoaded');
   });
   on('saveProfile', (data = {}) => {
+    if (profilesLoadError) return socket.emit('profileError', 'Penyimpanan profil bermasalah; data tidak diubah.');
     const key = String(data.username || '').trim().toLowerCase();
     if (!key || players.get(socket.id)?.accountKey !== key || !hasProfile(key)) return socket.emit('profileError', 'Sesi akun tidak valid');
     const p = profiles[key];
