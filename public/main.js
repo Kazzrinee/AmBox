@@ -601,6 +601,11 @@ let pickups = [];
 let tracers = [];
 let particles = [];
 let casings = [];
+let vehicleSurfaceParticles = [];
+let vehicleTireMarks = [];
+let vehicleSurfaceParticleGeometry = null;
+let vehicleSurfaceParticleMaterials = null;
+let vehicleTireMarkGeometry = null;
 let ragdolls = [];
 
 let yaw = 0;
@@ -1549,6 +1554,7 @@ function disposeWorldObjectResources(root) {
 
 function buildWorld() {
   if (!worldGroup) return;
+  clearVehicleSurfaceEffects();
   ambientTraffic = null;
   ambientPedestrians = null;
   ambientCrossingPedestrians = null;
@@ -2410,6 +2416,19 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         asphaltTraction
       };
     },
+    testVehicleSurfaceFX() {
+      const fastCorner = { speed: 22, maxSpeed: 30, grip: 1, steer: 1 };
+      const slowCorner = { speed: 5, maxSpeed: 30, grip: 1, steer: 1 };
+      const asphalt = VEHICLE_SURFACES.asphalt;
+      return {
+        grass: getVehicleSurfaceFxKind(fastCorner, VEHICLE_SURFACES.grass),
+        gravel: getVehicleSurfaceFxKind(fastCorner, VEHICLE_SURFACES.gravel),
+        rail: getVehicleSurfaceFxKind(fastCorner, VEHICLE_SURFACES.rail),
+        asphaltCorner: getVehicleSurfaceFxKind(fastCorner, asphalt),
+        slowAsphalt: getVehicleSurfaceFxKind(slowCorner, asphalt),
+        limits: getVehicleSurfaceFxLimits()
+      };
+    },
   };
 }
 
@@ -2978,6 +2997,165 @@ function getVehicleSuspensionTarget(wheel, longitudinalAcceleration, lateralAcce
   return (wheel.front ? -pitchLoad : pitchLoad) + wheel.side * rollLoad;
 }
 
+function getVehicleSurfaceFxLimits() {
+  return isTouchDevice
+    ? { particles: 12, tireMarks: 20, interval: 0.22 }
+    : { particles: 40, tireMarks: 64, interval: 0.11 };
+}
+
+function getVehicleSurfaceFxKind(v, surface) {
+  const speed = Math.abs(v.speed || 0);
+  if (speed < 3.5) return 'none';
+  if (surface.id === 'rail') return 'spark';
+  if (surface.id === 'grass' || surface.id === 'gravel') return 'dust';
+
+  const speedRatio = clamp(speed / Math.max(1, v.maxSpeed), 0, 1);
+  const lateralDemand = Math.abs(v.steer || 0) * speedRatio * speedRatio;
+  const gripCapacity = Math.max(0.1, v.grip ?? 1) * surface.grip * 0.62;
+  return speed > 8 && lateralDemand - gripCapacity > 0.17 ? 'skid' : 'none';
+}
+
+function ensureVehicleSurfaceFxResources() {
+  if (!vehicleSurfaceParticleGeometry) {
+    vehicleSurfaceParticleGeometry = new THREE.SphereGeometry(0.12, 5, 4);
+    vehicleSurfaceParticleMaterials = {
+      dust: new THREE.MeshBasicMaterial({ color: 0xaaa18c, transparent: true, opacity: 0.48, depthWrite: false }),
+      spark: new THREE.MeshBasicMaterial({ color: 0xffa34d, transparent: true, opacity: 0.9, depthWrite: false })
+    };
+    vehicleTireMarkGeometry = new THREE.BoxGeometry(0.82, 0.012, 0.15);
+  }
+}
+
+function spawnVehicleSurfaceParticle(v, kind) {
+  const limits = getVehicleSurfaceFxLimits();
+  if (vehicleSurfaceParticles.length >= limits.particles) {
+    const oldest = vehicleSurfaceParticles.shift();
+    scene.remove(oldest.mesh);
+  }
+  ensureVehicleSurfaceFxResources();
+
+  const yawRot = v.group.rotation.y;
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const localX = side * 0.58;
+  const localZ = -0.92;
+  const mesh = new THREE.Mesh(
+    vehicleSurfaceParticleGeometry,
+    vehicleSurfaceParticleMaterials[kind]
+  );
+  mesh.position.set(
+    v.group.position.x + localX * Math.cos(yawRot) + localZ * Math.sin(yawRot),
+    0.16,
+    v.group.position.z - localX * Math.sin(yawRot) + localZ * Math.cos(yawRot)
+  );
+  const baseScale = kind === 'spark' ? 0.5 : 0.75;
+  mesh.scale.setScalar(baseScale);
+  scene.add(mesh);
+  vehicleSurfaceParticles.push({
+    mesh,
+    vel: new THREE.Vector3(
+      (Math.random() - 0.5) * (kind === 'spark' ? 2.8 : 1.2),
+      kind === 'spark' ? 1.2 + Math.random() * 1.8 : 0.35 + Math.random() * 0.6,
+      (Math.random() - 0.5) * (kind === 'spark' ? 2.8 : 1.2)
+    ),
+    life: kind === 'spark' ? 0.22 : 0.48,
+    maxLife: kind === 'spark' ? 0.22 : 0.48,
+    baseScale,
+    kind
+  });
+}
+
+function spawnVehicleTireMarks(v) {
+  const limits = getVehicleSurfaceFxLimits();
+  ensureVehicleSurfaceFxResources();
+  const yawRot = v.group.rotation.y;
+  const cosYaw = Math.cos(yawRot);
+  const sinYaw = Math.sin(yawRot);
+  for (const side of [-1, 1]) {
+    if (vehicleTireMarks.length >= limits.tireMarks) {
+      const oldest = vehicleTireMarks.shift();
+      scene.remove(oldest.mesh);
+      oldest.mesh.material.dispose();
+    }
+    const mesh = new THREE.Mesh(
+      vehicleTireMarkGeometry,
+      new THREE.MeshBasicMaterial({
+        color: 0x292a2c,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false
+      })
+    );
+    const localX = side * 0.62;
+    const localZ = -1.08;
+    mesh.position.set(
+      v.group.position.x + localX * cosYaw + localZ * sinYaw,
+      0.025,
+      v.group.position.z - localX * sinYaw + localZ * cosYaw
+    );
+    mesh.rotation.y = yawRot;
+    scene.add(mesh);
+    vehicleTireMarks.push({ mesh, life: 2.1, maxLife: 2.1 });
+  }
+}
+
+function updateVehicleSurfaceEffects(v, surface, dt) {
+  const kind = getVehicleSurfaceFxKind(v, surface);
+  if (kind === 'none') {
+    v.surfaceFxClock = 0;
+    return;
+  }
+  v.surfaceFxClock = (v.surfaceFxClock || 0) - dt;
+  if (v.surfaceFxClock > 0) return;
+  const limits = getVehicleSurfaceFxLimits();
+  v.surfaceFxClock = limits.interval;
+  if (kind === 'skid') spawnVehicleTireMarks(v);
+  else spawnVehicleSurfaceParticle(v, kind);
+}
+
+function updateVehicleSurfaceEffectObjects(dt) {
+  for (let i = vehicleSurfaceParticles.length - 1; i >= 0; i--) {
+    const particle = vehicleSurfaceParticles[i];
+    particle.life -= dt;
+    particle.vel.y -= (particle.kind === 'spark' ? 8 : 1.8) * dt;
+    particle.mesh.position.addScaledVector(particle.vel, dt);
+    const lifeRatio = Math.max(0, particle.life / particle.maxLife);
+    particle.mesh.scale.setScalar(particle.baseScale * Math.sqrt(lifeRatio));
+    if (particle.life <= 0) {
+      scene.remove(particle.mesh);
+      vehicleSurfaceParticles.splice(i, 1);
+    }
+  }
+  for (let i = vehicleTireMarks.length - 1; i >= 0; i--) {
+    const mark = vehicleTireMarks[i];
+    mark.life -= dt;
+    mark.mesh.material.opacity = 0.24 * Math.max(0, mark.life / mark.maxLife);
+    if (mark.life <= 0) {
+      scene.remove(mark.mesh);
+      mark.mesh.material.dispose();
+      vehicleTireMarks.splice(i, 1);
+    }
+  }
+}
+
+function clearVehicleSurfaceEffects() {
+  for (const particle of vehicleSurfaceParticles) scene?.remove(particle.mesh);
+  vehicleSurfaceParticles.length = 0;
+  for (const mark of vehicleTireMarks) {
+    scene?.remove(mark.mesh);
+    mark.mesh.material.dispose();
+  }
+  vehicleTireMarks.length = 0;
+  vehicleSurfaceParticleGeometry?.dispose();
+  vehicleSurfaceParticleGeometry = null;
+  if (vehicleSurfaceParticleMaterials) {
+    vehicleSurfaceParticleMaterials.dust.dispose();
+    vehicleSurfaceParticleMaterials.spark.dispose();
+  }
+  vehicleSurfaceParticleMaterials = null;
+  vehicleTireMarkGeometry?.dispose();
+  vehicleTireMarkGeometry = null;
+}
+
 function getVehicleSteeringAuthority(v, surface = getVehicleSurfaceAt(
   v.group?.position?.x ?? 0,
   v.group?.position?.z ?? 0
@@ -3015,6 +3193,7 @@ function updateVehicle(dt) {
 
   vehicleForwardScratch.set(0, 0, 1).applyQuaternion(v.group.quaternion);
   v.group.position.addScaledVector(vehicleForwardScratch, v.speed * dt);
+  updateVehicleSurfaceEffects(v, surface, dt);
   // Weight transfer drives four independent spring-damper wheel offsets.
   const speedRatio = clamp(Math.abs(v.speed) / Math.max(1, v.maxSpeed), 0, 1);
   const bodyLean = -v.steer * Math.min(0.075, speedRatio * 0.075);
@@ -3503,6 +3682,7 @@ function disposeTransientObject(root) {
 }
 
 function updateTracersAndParticles(dt) {
+  updateVehicleSurfaceEffectObjects(dt);
   for (let i = tracers.length - 1; i >= 0; i--) {
     const tracer = tracers[i];
     tracer.life -= dt;
