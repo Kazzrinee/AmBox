@@ -3442,7 +3442,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const activeMapWaypointsClear = activeProfile.checkpoints.every(point =>
         !isDowntownBuildingCollision(point.x, point.z, 1.2)
       );
-      const progression = { profile: getDrivingTrialProfile('hillside'), checkpointIndex: 0 };
+      const progression = { profile: getDrivingTrialProfile('hillside'), checkpointIndex: 0, status: 'active' };
       const missed = advanceDrivingTrialCheckpoint(progression, 500, 500);
       const hits = progression.profile.checkpoints.map(point =>
         advanceDrivingTrialCheckpoint(progression, point.x, point.z)
