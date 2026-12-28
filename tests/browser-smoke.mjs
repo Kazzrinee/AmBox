@@ -62,6 +62,16 @@ try {
       'traffic should not brake for a crossing it has already passed');
     assert.equal(pedestrianYield.finite, true,
       'pedestrian yield speed should remain finite');
+    const signalPriority = await page.evaluate(() => window.__AMBOX_TEST__.testTrafficSignalYieldPriority());
+    assert.equal(signalPriority.preservedYield, 4,
+      'red-light braking must not override a stricter pedestrian or following speed');
+    assert.ok(signalPriority.signalLimited > 0 && signalPriority.signalLimited < 10,
+      'red-light approach should apply its braking speed limit');
+    assert.equal(signalPriority.stopLine, 0,
+      'traffic should reach zero target speed at the stop line');
+    assert.equal(signalPriority.clearingJunction, 4,
+      'vehicles already inside the junction should retain their existing speed target');
+    assert.equal(signalPriority.finite, true, 'traffic signal speed limits should remain finite');
     const trafficFollowing = await page.evaluate(() => window.__AMBOX_TEST__.testTrafficFollowing());
     assert.ok(trafficFollowing.followingSpeed > 0 && trafficFollowing.followingSpeed < 10,
       'traffic should reduce speed when following a vehicle in the same lane');
