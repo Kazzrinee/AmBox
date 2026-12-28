@@ -3259,6 +3259,25 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const rightLoad = getVehicleSuspensionTarget({ front: true, side: 1 }, 0, 18);
       return { lowSpeedTraction, highSpeedTraction, highGripTraction, frontLoad, rearLoad, leftLoad, rightLoad };
     },
+    testVehicleBuildingCollision() {
+      const vehicle = { group: { position: { x: 0, z: 0 } } };
+      const corner = [{ minX: 2, maxX: 4, minZ: 2, maxZ: 4 }];
+      const slide = resolveVehicleBuildingCollision(vehicle, 3, 3, corner, 0.5);
+      const slidePosition = { x: vehicle.group.position.x, z: vehicle.group.position.z };
+
+      vehicle.group.position.x = 0;
+      vehicle.group.position.z = 0;
+      const wall = [{ minX: -1, maxX: 1, minZ: 2, maxZ: 4 }];
+      const blocked = resolveVehicleBuildingCollision(vehicle, 0, 3, wall, 0.5);
+
+      return {
+        cornerCollisionDetected: slide.collided,
+        slidesAlongClearAxis: slide.axis === 'x' && slidePosition.x === 3 && slidePosition.z === 0,
+        blockedByWall: blocked.collided && blocked.axis === null,
+        remainsOutsideWall: vehicle.group.position.z === 0,
+        finite: Number.isFinite(vehicle.group.position.x) && Number.isFinite(vehicle.group.position.z)
+      };
+    },
     testVehicleTrafficCollision() {
       const vehicle = {
         group: { position: { x: 0, z: 0 }, rotation: { y: 0 } },
@@ -4828,6 +4847,38 @@ function resolveVehicleTrafficCollisions(v, dt) {
   return collisions;
 }
 
+function resolveVehicleBuildingCollision(vehicle, nextX, nextZ, colliders = null, radius = 1.35) {
+  const position = vehicle?.group?.position;
+  if (!position || ![position.x, position.z, nextX, nextZ, radius].every(Number.isFinite)) {
+    return { collided: false, axis: null };
+  }
+
+  const previousX = position.x;
+  const previousZ = position.z;
+  if (!isDowntownBuildingCollision(nextX, nextZ, radius, colliders)) {
+    position.x = nextX;
+    position.z = nextZ;
+    return { collided: false, axis: null };
+  }
+
+  const deltaX = nextX - previousX;
+  const deltaZ = nextZ - previousZ;
+  const canMoveX = Math.abs(deltaX) > 0.0001
+    && !isDowntownBuildingCollision(nextX, previousZ, radius, colliders);
+  const canMoveZ = Math.abs(deltaZ) > 0.0001
+    && !isDowntownBuildingCollision(previousX, nextZ, radius, colliders);
+
+  if (canMoveX && (!canMoveZ || Math.abs(deltaX) >= Math.abs(deltaZ))) {
+    position.x = nextX;
+    return { collided: true, axis: 'x' };
+  }
+  if (canMoveZ) {
+    position.z = nextZ;
+    return { collided: true, axis: 'z' };
+  }
+  return { collided: true, axis: null };
+}
+
 function updateVehicle(dt) {
   const v = inVehicle;
   let fwd = joyVec.y;
@@ -4857,8 +4908,17 @@ function updateVehicle(dt) {
   updateVehicleLateralDrift(v, dt, surface);
   vehicleForwardScratch.set(0, 0, 1).applyQuaternion(v.group.quaternion);
   vehicleLateralScratch.set(1, 0, 0).applyQuaternion(v.group.quaternion);
-  v.group.position.addScaledVector(vehicleForwardScratch, v.speed * dt);
-  v.group.position.addScaledVector(vehicleLateralScratch, v.lateralSpeed * dt);
+  const vehicleNextX = v.group.position.x
+    + vehicleForwardScratch.x * v.speed * dt
+    + vehicleLateralScratch.x * v.lateralSpeed * dt;
+  const vehicleNextZ = v.group.position.z
+    + vehicleForwardScratch.z * v.speed * dt
+    + vehicleLateralScratch.z * v.lateralSpeed * dt;
+  const buildingImpact = resolveVehicleBuildingCollision(v, vehicleNextX, vehicleNextZ);
+  if (buildingImpact.collided) {
+    v.speed *= 0.72;
+    v.lateralSpeed *= 0.18;
+  }
   resolveVehicleTrafficCollisions(v, dt);
   updateVehicleSurfaceEffects(v, surface, dt);
   // Weight transfer drives four independent spring-damper wheel offsets.

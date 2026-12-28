@@ -154,6 +154,17 @@ try {
       'reverse throttle should brake before changing direction from forward');
     assert.ok(vehicleHandling.reverseLaunch < 0,
       'reverse throttle should move backward after the vehicle stops');
+    const vehicleBuilding = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleBuildingCollision());
+    assert.equal(vehicleBuilding.cornerCollisionDetected, true,
+      'vehicle should detect building collision on a diagonal approach');
+    assert.equal(vehicleBuilding.slidesAlongClearAxis, true,
+      'vehicle should slide along an unobstructed axis beside a building');
+    assert.equal(vehicleBuilding.blockedByWall, true,
+      'vehicle should stop when a wall blocks its full movement');
+    assert.equal(vehicleBuilding.remainsOutsideWall, true,
+      'vehicle should not cross a building wall');
+    assert.equal(vehicleBuilding.finite, true,
+      'vehicle building collision should keep finite coordinates');
     const vehicleExit = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleExitSafety());
     assert.equal(vehicleExit.fallbackFound, true,
       'vehicle exit should find another side when the preferred side is blocked');
