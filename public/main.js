@@ -3514,8 +3514,11 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const previousVehicle = inVehicle;
       const previousMode = mode;
       const previousContract = activeCourierContract;
+      const previousTrial = activeDrivingTrial;
       let noVehicleRejected = false;
       let onlineRejected = false;
+      let drivingTrialConflictRejected = false;
+      let courierConflictRejected = false;
       try {
         activeCourierContract = null;
         inVehicle = null;
@@ -3524,14 +3527,24 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         inVehicle = { group: new THREE.Group() };
         mode = 'online';
         onlineRejected = startCourierContract() === false;
+        mode = 'local';
+        activeDrivingTrial = { status: 'active' };
+        drivingTrialConflictRejected = startCourierContract() === false;
+        activeDrivingTrial = null;
+        activeCourierContract = { status: 'active', stage: 'pickup' };
+        courierConflictRejected = startDrivingTrial() === false;
       } finally {
         clearCourierContractMarkers();
         removeCourierCargo();
         activeCourierContract = previousContract;
+        activeDrivingTrial = previousTrial;
         inVehicle = previousVehicle;
         mode = previousMode;
       }
-      return { noVehicleRejected, onlineRejected };
+      return {
+        noVehicleRejected, onlineRejected,
+        drivingTrialConflictRejected, courierConflictRejected
+      };
     },
     testCourierContractRun() {
       const profile = getCourierContractProfile(worldConfig.mapId);
@@ -3547,6 +3560,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       let started = false;
       let pickedUp = false;
       let cargoAttached = false;
+      let cargoTransfersToReplacement = false;
       let completed = false;
       let reward = 0;
       let elapsed = 0;
@@ -3563,6 +3577,10 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           updateCourierContract(0.25);
           pickedUp = activeCourierContract?.stage === 'delivery';
           cargoAttached = courierCargo?.parent === fakeVehicle.group;
+          const replacementVehicle = { group: new THREE.Group() };
+          attachCourierCargo(replacementVehicle);
+          cargoTransfersToReplacement = courierCargo?.parent === replacementVehicle.group;
+          attachCourierCargo(fakeVehicle);
           fakeVehicle.group.position.set(profile.delivery.x, 0, profile.delivery.z);
           updateCourierContract(0.25);
           completed = activeCourierContract?.status === 'complete';
@@ -3586,7 +3604,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         updateHUD();
       }
       return {
-        started, pickedUp, cargoAttached, completed, reward, elapsed,
+        started, pickedUp, cargoAttached, cargoTransfersToReplacement, completed, reward, elapsed,
         expectedReward: profile.reward + profile.timeBonus,
         mapId: profile.id
       };
