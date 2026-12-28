@@ -192,6 +192,10 @@ try {
   });
   assert.match(await revokedSession, /Sesi berakhir atau tidak valid/,
     'a logged-out token must not restore the account');
+  const revokedWrite = once(sessionClient, 'profileError');
+  sessionClient.emit('saveProfile', { username: 'sessiontest', money: 1 });
+  assert.match(await revokedWrite, /Sesi akun tidak valid|Sesi akun berakhir/,
+    'a revoked token must not keep writing through its existing socket');
 
   const created = once(host, 'worldCreated');
   const hostJoined = once(host, 'roomJoined');
