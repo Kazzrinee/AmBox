@@ -91,6 +91,23 @@ try {
       'invalid frame deltas should not mutate signal timing');
     assert.equal(signalCatchup.finite, true,
       'signal timing should remain finite after catch-up');
+    const pedestrianClearance = await page.evaluate(() => window.__AMBOX_TEST__.testPedestrianCrossingClearance());
+    assert.equal(pedestrianClearance.advancedAfterWalk, true,
+      'pedestrians already crossing should continue after the walk phase ends');
+    assert.ok(pedestrianClearance.positionAfterWalk > 6,
+      'active pedestrian position should advance after the signal changes to stop');
+    assert.equal(pedestrianClearance.completed, true,
+      'active pedestrian should continue advancing until reaching the far curb');
+    assert.equal(pedestrianClearance.finalPosition, 7.6,
+      'crossing pedestrian should stop at the far curb');
+    assert.equal(pedestrianClearance.stillCrossing, false,
+      'pedestrian should no longer block traffic after clearing the crossing');
+    assert.equal(pedestrianClearance.invalidDeltaAdvanced, false,
+      'invalid frame delta should not advance a pedestrian');
+    assert.equal(pedestrianClearance.visualPosition, 7.6,
+      'pedestrian model should stay aligned with its crossing position');
+    assert.equal(pedestrianClearance.finite, true,
+      'pedestrian crossing position should remain finite');
     const signalPriority = await page.evaluate(() => window.__AMBOX_TEST__.testTrafficSignalYieldPriority());
     assert.equal(signalPriority.preservedYield, 4,
       'red-light braking must not override a stricter pedestrian or following speed');
