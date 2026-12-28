@@ -3353,7 +3353,8 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         reverseLampBrightens: activeReverse,
         headlightMatchesTheme: !!first && Math.abs(
           first.headlight.intensity - first.headlightBaseIntensity * getVehicleNightAmount()
-        ) < 0.001
+        ) < 0.001,
+        nightAmount: getVehicleNightAmount()
       };
     },
     testVehicleCameraYaw() {
@@ -5354,7 +5355,7 @@ function updateVehicle(dt) {
   if (mode === 'online' && socket && socket.connected) {
     socket.emit('move', {
       x: v.group.position.x, y: v.group.position.y, z: v.group.position.z,
-      yaw: v.group.rotation.y + yaw, inVehicle: true, carModel: v.carType
+      yaw: getVehicleWorldCameraYaw(yaw, v.group.rotation.y), inVehicle: true, carModel: v.carType
     });
   }
 }
