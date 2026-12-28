@@ -68,6 +68,21 @@ try {
     await page.locator('#setting-quality').selectOption('high');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('ambox_settings_v1')).quality), 'high');
     await page.locator('#btn-close-settings').click();
+    await page.evaluate(() => localStorage.setItem('ambox_settings_v1', JSON.stringify({
+      quality: 'invalid', cameraStyle: 'invalid', fov: 500, sensitivity: -1,
+      volume: 999, cameraShake: 1, crosshair: false
+    })));
+    await page.reload();
+    assert.equal(await page.locator('#setting-quality').inputValue(), 'medium',
+      'invalid persisted quality should recover to the Medium default on startup');
+    assert.equal(await page.locator('#setting-camera').inputValue(), 'standard',
+      'invalid persisted camera style should recover to Standard');
+    assert.equal(await page.locator('#setting-fov').inputValue(), '100',
+      'persisted FOV should be clamped during real page startup');
+    assert.equal(await page.locator('#setting-sensitivity').inputValue(), '0.5',
+      'persisted sensitivity should be clamped during real page startup');
+    assert.equal(await page.locator('#setting-volume').inputValue(), '100',
+      'persisted volume should be clamped during real page startup');
     const normalizedSettings = await page.evaluate(() => window.__AMBOX_TEST__.getSettingsNormalizationForTest({
       quality: 'ultra', cameraStyle: 'invalid', fov: 400, sensitivity: 0.01,
       volume: 150, cameraShake: 'yes', crosshair: false
@@ -114,6 +129,10 @@ try {
     await page.locator('.map-card[data-map="downtown"]').click();
     await page.locator('[data-tab="play"]').click();
     assert.equal(await page.locator('#tab-play').isVisible(), true);
+    await page.locator('[data-tab="modes"]').focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('[data-tab="character"]').getAttribute('aria-selected'), 'true',
+      'keyboard tab navigation should switch to the next menu section');
 
     await page.locator('#btn-solo').click();
     await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
