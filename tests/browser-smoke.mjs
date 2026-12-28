@@ -158,7 +158,7 @@ try {
     assert.equal(vehicleBuilding.cornerCollisionDetected, true,
       'vehicle should detect building collision on a diagonal approach');
     assert.equal(vehicleBuilding.slidesAlongClearAxis, true,
-      'vehicle should slide along an unobstructed axis beside a building');
+      'vehicle should advance to the wall and slide safely along its open side');
     assert.equal(vehicleBuilding.blockedByWall, true,
       'vehicle should stop when a wall blocks its full movement');
     assert.equal(vehicleBuilding.remainsOutsideWall, true,
