@@ -7576,6 +7576,18 @@ function drawMinimap() {
     }
   });
 
+  const axis = mode === 'local' && COURIER_CONTRACT_PROFILES[worldConfig.mapId]?.axis;
+  if (axis) {
+    const found = discoveries[worldConfig.mapId] || [];
+    DISCOVERY_OFFSETS.forEach((offset, index) => {
+      const x = w / 2 + ((axis === 'x' ? offset : 0) - center.x) * scale;
+      const y = h / 2 + ((axis === 'z' ? offset : 0) - center.z) * scale;
+      if (x < 4 || x > w - 4 || y < 4 || y > h - 4) return;
+      ctx.fillStyle = found.includes(index) ? '#7a7f8a' : '#c77dff';
+      ctx.fillRect(x - 3, y - 3, 6, 6);
+    });
+  }
+
   if (currentMission && currentMission.target) {
     ctx.fillStyle = '#00ff88';
     const x = w / 2 + (currentMission.target.x - center.x) * scale;
