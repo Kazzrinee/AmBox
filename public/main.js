@@ -687,6 +687,7 @@ let vehicles = [];
 let ambientTraffic = null;
 let ambientPedestrians = null;
 let ambientCrossingPedestrians = null;
+let downtownBuildingColliders = [];
 let downtownPedestrianWalkActive = false;
 let downtownTrafficSignal = null;
 let downtownSignalVisual = null;
@@ -1717,6 +1718,7 @@ function disposeWorldObjectResources(root) {
 
 function buildWorld() {
   if (!worldGroup) return;
+  downtownBuildingColliders = [];
   clearVehicleSurfaceEffects();
   ambientTraffic = null;
   ambientPedestrians = null;
@@ -2718,6 +2720,24 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         highTouch: getShadowQualityProfile('high', true)
       };
     },
+    testDowntownBuildingCollision() {
+      const sample = [
+        { minX: 9, maxX: 27, minZ: 9, maxZ: 27 },
+        { minX: -27, maxX: -9, minZ: -27, maxZ: -9 }
+      ];
+      return {
+        blockedInside: isDowntownBuildingCollision(18, 18, 0.7, sample),
+        blockedNearEdge: isDowntownBuildingCollision(8.5, 18, 0.7, sample),
+        clearRoad: !isDowntownBuildingCollision(0, 18, 0.7, sample),
+        clearSidewalk: !isDowntownBuildingCollision(8.2, 60, 0.7, sample),
+        finite: !isDowntownBuildingCollision(Number.NaN, 0, 0.7, sample),
+        worldColliderCount: downtownBuildingColliders.length,
+        worldCollidersFinite: downtownBuildingColliders.every(bounds =>
+          [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ].every(Number.isFinite)
+          && bounds.minX < bounds.maxX && bounds.minZ < bounds.maxZ
+        )
+      };
+    },
     testDowntownSpatialChunks() {
       const sample = [
         { x: -48, z: -0.01 }, { x: -47.99, z: 0 },
@@ -3618,6 +3638,12 @@ function buildDowntownMap() {
       }
     }
   }
+  downtownBuildingColliders = buildings.map(building => ({
+    minX: building.x - building.w / 2,
+    maxX: building.x + building.w / 2,
+    minZ: building.z - building.d / 2,
+    maxZ: building.z + building.d / 2
+  }));
   addInstancedBuildingBatches(buildings, textures, {
     roughness: 0.65,
     metalness: 0.15,
@@ -6007,6 +6033,18 @@ function setupTouchControls() {
 }
 
 // ================= UPDATE PLAYER =================
+function isDowntownBuildingCollision(x, z, radius = 0.7, colliders = downtownBuildingColliders) {
+  if (![x, z, radius].every(Number.isFinite) || radius < 0) return false;
+  for (const bounds of colliders) {
+    const closestX = clamp(x, bounds.minX, bounds.maxX);
+    const closestZ = clamp(z, bounds.minZ, bounds.maxZ);
+    const dx = x - closestX;
+    const dz = z - closestZ;
+    if (dx * dx + dz * dz < radius * radius) return true;
+  }
+  return false;
+}
+
 function updatePlayer(dt) {
   if (dead) {
     deadTimer -= dt;
@@ -6036,8 +6074,14 @@ function updatePlayer(dt) {
     const spd = maxSpd * mag * dt;
     const fX = -Math.sin(yaw), fZ = -Math.cos(yaw);
     const rX = Math.cos(yaw), rZ = -Math.sin(yaw);
-    localRig.root.position.x += (fX * nF + rX * nS) * spd;
-    localRig.root.position.z += (fZ * nF + rZ * nS) * spd;
+    const nextX = localRig.root.position.x + (fX * nF + rX * nS) * spd;
+    if (!isDowntownBuildingCollision(nextX, localRig.root.position.z)) {
+      localRig.root.position.x = nextX;
+    }
+    const nextZ = localRig.root.position.z + (fZ * nF + rZ * nS) * spd;
+    if (!isDowntownBuildingCollision(localRig.root.position.x, nextZ)) {
+      localRig.root.position.z = nextZ;
+    }
     playerBob += dt * (sprint ? 12 : 9) * mag;
   } else {
     playerBob *= Math.pow(0.85, dt * 60);
