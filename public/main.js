@@ -160,6 +160,33 @@ let perfSampleStart = 0;
 let perfSampleFrames = 0;
 let perfSampleFrameTime = 0;
 let perfLastPaint = 0;
+let perfRttMs = null;
+let perfPingTimer = null;
+let perfPingInFlight = false;
+
+function stopPerformancePing() {
+  if (perfPingTimer !== null) clearInterval(perfPingTimer);
+  perfPingTimer = null;
+  perfPingInFlight = false;
+  perfRttMs = null;
+}
+
+function startPerformancePing() {
+  if (!perfDiagnosticsEnabled || !socket || !socket.connected || perfPingTimer !== null) return;
+  const ping = () => {
+    if (!socket?.connected || perfPingInFlight) return;
+    perfPingInFlight = true;
+    const startedAt = performance.now();
+    socket.emit('perfPing', { clientTime: Date.now() }, acknowledgement => {
+      perfPingInFlight = false;
+      if (!socket?.connected || !acknowledgement?.ok) return;
+      const elapsed = performance.now() - startedAt;
+      if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 60000) perfRttMs = elapsed;
+    });
+  };
+  ping();
+  perfPingTimer = setInterval(ping, 2000);
+}
 
 function initPerformanceOverlay() {
   if (!perfDiagnosticsEnabled || perfOverlay) return;
@@ -198,6 +225,7 @@ function updatePerformanceOverlay(frameDelta, now) {
   perfOverlay.textContent = [
     'AMBOX PERFORMANCE · ' + profile,
     'FPS: ' + fps.toFixed(1) + '  |  Frame: ' + averageFrameMs.toFixed(1) + ' ms',
+    'Network RTT: ' + (perfRttMs === null ? '—' : perfRttMs.toFixed(1) + ' ms'),
     'Quality: ' + gameSettings.quality + '  |  Pixel ratio: ' + pixelRatio,
     'Draw calls: ' + renderStats.calls + '  |  Triangles: ' + renderStats.triangles.toLocaleString(),
     'GPU resources: ' + memoryStats.geometries + ' geometries · ' + memoryStats.textures + ' textures'
@@ -4932,6 +4960,7 @@ async function connectSocket() {
 
     socket.on('connect', () => {
       socketConnecting = false;
+      startPerformancePing();
       if (statusEl) {
         statusEl.textContent = '✅ Terhubung ke server online';
         setTimeout(() => statusEl.textContent = '', 1800);
@@ -4953,6 +4982,10 @@ async function connectSocket() {
         socket.emit('lookupFriend', { code: f.code });
         socket.emit('watchFriend', { code: f.code });
       });
+    });
+
+    socket.on('disconnect', () => {
+      stopPerformancePing();
     });
 
     socket.on('connect_error', err => {

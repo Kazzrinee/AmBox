@@ -344,6 +344,12 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Opt-in diagnostics use Socket.IO acknowledgements; no broadcast or stored state.
+  socket.on('perfPing', (payload, acknowledge) => {
+    if (!isPlainObject(payload) || typeof acknowledge !== 'function') return;
+    acknowledge({ ok: true, serverTime: Date.now() });
+  });
+
   // Friend codes are registered only after account authentication.
 
   // Kirim daftar dunia/server langsung saat connect biar tidak pernah kosong
