@@ -2344,8 +2344,12 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         phase => phase.axis === 'ped' && phase.aspect === 'walk'
       );
       downtownTrafficSignal.elapsed = 0;
+      downtownPedestrianWalkActive = false;
       updateDowntownTrafficSignalVisuals();
-      return downtownTrafficSignal.phaseIndex >= 0;
+      if (downtownTrafficSignal.phaseIndex < 0) return false;
+      // Advance the real pedestrian update once so the smoke test is deterministic.
+      updateDowntownPedestrians(0.25);
+      return true;
     },
     getPedestrianState() {
       return {
