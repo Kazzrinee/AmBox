@@ -9125,6 +9125,7 @@ function setupUI() {
   });
 
   $('btn-logout')?.addEventListener('click', () => {
+    saveUserProgress();
     if (socket?.connected && currentUser?.sessionToken) socket.emit('logoutProfile', {});
     currentUser = null;
     pendingAccountOperation = null;
