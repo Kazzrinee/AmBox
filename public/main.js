@@ -2806,8 +2806,34 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       return {
         contextLost: rendererContextLost,
         loopRunning: gameLoopRunning,
-        frameScheduled: animationFrameId !== 0
+        frameScheduled: animationFrameId !== 0,
+        inputsCleared: Object.keys(keys).length === 0
+          && joyVec.x === 0 && joyVec.y === 0
+          && !mouseDown && !touchShoot && !adsActive
+          && touchJoystickPointerId === null && touchLookPointerId === null
       };
+    },
+    seedInputStateForTest() {
+      keys = { w: true, shift: true };
+      joyVec.x = 0.4;
+      joyVec.y = 0.8;
+      mouseDown = true;
+      touchShoot = true;
+      adsActive = true;
+      touchJoystickPointerId = 701;
+      touchLookPointerId = 702;
+      return true;
+    },
+    testPauseInputReset() {
+      if (!gameStarted || !gameLoopRunning) return { available: false };
+      this.seedInputStateForTest();
+      setGamePaused(true);
+      const clearedWhilePaused = Object.keys(keys).length === 0
+        && joyVec.x === 0 && joyVec.y === 0
+        && !mouseDown && !touchShoot && !adsActive
+        && touchJoystickPointerId === null && touchLookPointerId === null;
+      setGamePaused(false);
+      return { available: true, clearedWhilePaused, resumed: gameLoopRunning };
     },
     testProceduralSurfaceLibrary() {
       const keys = ['asphalt', 'concrete', 'paintedMetal', 'foliage', 'wetAsphalt', 'glass'];
@@ -6911,9 +6937,7 @@ function handleRendererContextLost(event) {
   gameLoopRunning = false;
   if (animationFrameId) cancelAnimationFrame(animationFrameId);
   animationFrameId = 0;
-  mouseDown = false;
-  touchShoot = false;
-  adsActive = false;
+  resetModeSwitchInputs();
   if (document.pointerLockElement === renderer?.domElement) {
     document.exitPointerLock?.();
   }
@@ -7111,15 +7135,8 @@ function setGamePaused(paused) {
   if (!gameStarted || gameLoopRunning === !paused) return;
   gameLoopRunning = !paused;
   if (paused) {
-    // Drop held inputs so a key/button pressed during pause cannot remain stuck.
-    keys = {};
-    mouseDown = false;
-    touchShoot = false;
-    adsActive = false;
-    joyVec.x = 0;
-    joyVec.y = 0;
-    const joystickKnob = $('joystick-knob');
-    if (joystickKnob) joystickKnob.style.transform = 'translate(-50%, -50%)';
+    // Drop held inputs and captured touch pointers before pausing simulation.
+    resetModeSwitchInputs();
     if (animationFrameId) cancelAnimationFrame(animationFrameId);
     animationFrameId = 0;
     if (document.pointerLockElement) document.exitPointerLock?.();
