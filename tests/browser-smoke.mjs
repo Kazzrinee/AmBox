@@ -51,6 +51,7 @@ try {
     assert.equal(await page.locator('#menu').evaluate(el => el.classList.contains('hidden')), true);
     const contextRecovery = await page.evaluate(() => {
       const canvas = document.querySelector('#game-canvas');
+      window.__AMBOX_TEST__.seedInputStateForTest();
       const lostEvent = new Event('webglcontextlost', { cancelable: true });
       canvas.dispatchEvent(lostEvent);
       const afterLoss = window.__AMBOX_TEST__.getGraphicsLifecycleState();
@@ -62,6 +63,7 @@ try {
     assert.equal(contextRecovery.afterLoss.contextLost, true, 'lost context should be tracked');
     assert.equal(contextRecovery.afterLoss.loopRunning, false, 'render loop should pause while the context is lost');
     assert.equal(contextRecovery.afterLoss.frameScheduled, false, 'pending animation frame should be cancelled');
+    assert.equal(contextRecovery.afterLoss.inputsCleared, true, 'context loss should clear held keys and captured touch pointers');
     assert.equal(contextRecovery.afterRestore.contextLost, false, 'restored context should clear the lost state');
     assert.equal(contextRecovery.afterRestore.loopRunning, true, 'gameplay should resume after context restoration');
     assert.equal(await page.evaluate(() => window.__AMBOX_TEST__?.beginPedestrianWalk()), true, 'Downtown pedestrian walk phase should be available');
@@ -423,6 +425,11 @@ try {
       'recycled tire marks should return to the active list');
     assert.equal(tireMarkPool.finite, true,
       'recycled tire mark state should remain finite');
+
+    const pauseInputReset = await page.evaluate(() => window.__AMBOX_TEST__.testPauseInputReset());
+    assert.equal(pauseInputReset.available, true, 'pause input reset test should run during active gameplay');
+    assert.equal(pauseInputReset.clearedWhilePaused, true, 'pausing should clear held keyboard and touch input');
+    assert.equal(pauseInputReset.resumed, true, 'game should resume after the pause input reset test');
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
