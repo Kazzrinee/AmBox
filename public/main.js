@@ -585,6 +585,8 @@ let keys = {};
 let vehicles = [];
 let ambientTraffic = null;
 let ambientPedestrians = null;
+let downtownTrafficSignal = null;
+let downtownSignalVisual = null;
 let nearVehicle = null;
 let inVehicle = null;
 let wantedLevel = 0;
@@ -1547,6 +1549,8 @@ function buildWorld() {
   if (!worldGroup) return;
   ambientTraffic = null;
   ambientPedestrians = null;
+  downtownTrafficSignal = null;
+  downtownSignalVisual = null;
   for (const child of [...worldGroup.children]) {
     disposeWorldObjectResources(child);
     worldGroup.remove(child);
@@ -1883,10 +1887,130 @@ function addInstancedNeonSigns(signs) {
   });
 }
 
+const DOWNTOWN_SIGNAL_PHASES = [
+  { axis: 'z', aspect: 'green', duration: 10 },
+  { axis: 'z', aspect: 'yellow', duration: 2 },
+  { axis: 'all', aspect: 'red', duration: 1 },
+  { axis: 'x', aspect: 'green', duration: 10 },
+  { axis: 'x', aspect: 'yellow', duration: 2 },
+  { axis: 'all', aspect: 'red', duration: 1 }
+];
+
+function buildDowntownTrafficSignals() {
+  // Satu unit sinyal dua-arah; material lampu diperbarui hanya saat fase berubah.
+  const group = new THREE.Group();
+  const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x303944, roughness: 0.72, metalness: 0.48 });
+  const housingMaterial = new THREE.MeshStandardMaterial({ color: 0x171c24, roughness: 0.82 });
+  const lampGeometry = new THREE.SphereGeometry(0.105, 8, 6);
+  const makeAspect = () => ({
+    red: new THREE.MeshStandardMaterial({ color: 0xff342b, emissive: 0xff170d, emissiveIntensity: 0.08 }),
+    yellow: new THREE.MeshStandardMaterial({ color: 0xffc247, emissive: 0xff9d16, emissiveIntensity: 0.08 }),
+    green: new THREE.MeshStandardMaterial({ color: 0x45df78, emissive: 0x12c653, emissiveIntensity: 0.08 })
+  });
+  const zAspect = makeAspect();
+  const xAspect = makeAspect();
+
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.11, 4.2, 7), poleMaterial);
+  pole.position.set(0, 2.1, 0);
+  group.add(pole);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.02, 0.34), housingMaterial);
+  head.position.set(0, 4.05, 0);
+  group.add(head);
+
+  for (const [column, aspect] of [[-0.24, zAspect], [0.24, xAspect]]) {
+    for (const [index, color] of ['red', 'yellow', 'green'].entries()) {
+      const lamp = new THREE.Mesh(lampGeometry, aspect[color]);
+      lamp.position.set(column, 4.39 - index * 0.34, 0.19);
+      group.add(lamp);
+    }
+  }
+
+  group.position.set(8.6, 0, 8.6);
+  group.traverse(object => {
+    if (object.isMesh) {
+      object.castShadow = false;
+      object.receiveShadow = false;
+    }
+  });
+  worldGroup.add(group);
+  downtownSignalVisual = { z: zAspect, x: xAspect };
+  downtownTrafficSignal = { phaseIndex: 0, elapsed: 0 };
+  updateDowntownTrafficSignalVisuals();
+}
+
+function updateDowntownTrafficSignalVisuals() {
+  if (!downtownTrafficSignal || !downtownSignalVisual) return;
+  const phase = DOWNTOWN_SIGNAL_PHASES[downtownTrafficSignal.phaseIndex];
+  for (const axis of ['z', 'x']) {
+    const aspect = downtownSignalVisual[axis];
+    const active = phase.axis === axis ? phase.aspect : 'red';
+    for (const color of ['red', 'yellow', 'green']) {
+      aspect[color].emissiveIntensity = color === active ? 1.65 : 0.08;
+    }
+  }
+}
+
+function updateDowntownTrafficSignal(dt) {
+  if (!downtownTrafficSignal) return;
+  downtownTrafficSignal.elapsed += dt;
+  const phase = DOWNTOWN_SIGNAL_PHASES[downtownTrafficSignal.phaseIndex];
+  if (downtownTrafficSignal.elapsed >= phase.duration) {
+    downtownTrafficSignal.elapsed -= phase.duration;
+    downtownTrafficSignal.phaseIndex = (downtownTrafficSignal.phaseIndex + 1) % DOWNTOWN_SIGNAL_PHASES.length;
+    updateDowntownTrafficSignalVisuals();
+  }
+}
+
+function setTrafficCarInstances(car, index, transform, body, cabin, headlights, taillights) {
+  const yaw = car.axis === 'z'
+    ? (car.direction > 0 ? 0 : Math.PI)
+    : (car.direction > 0 ? Math.PI / 2 : -Math.PI / 2);
+  const forwardX = car.axis === 'x' ? car.direction : 0;
+  const forwardZ = car.axis === 'z' ? car.direction : 0;
+  const sideX = car.axis === 'z' ? 1 : 0;
+  const sideZ = car.axis === 'x' ? -car.direction : 0;
+
+  transform.position.set(car.x, 0.56, car.z);
+  transform.rotation.set(0, yaw, 0);
+  transform.scale.set(1, 1, 1);
+  transform.updateMatrix();
+  body.setMatrixAt(index, transform.matrix);
+
+  transform.position.set(car.x - forwardX * 0.12, 1.13, car.z - forwardZ * 0.12);
+  transform.updateMatrix();
+  cabin.setMatrixAt(index, transform.matrix);
+
+  for (let side = 0; side < 2; side++) {
+    const lateral = side === 0 ? -0.62 : 0.62;
+    const lightIndex = index * 2 + side;
+    const lateralX = sideX * lateral;
+    const lateralZ = sideZ * lateral;
+
+    transform.position.set(
+      car.x + lateralX + forwardX * 1.98,
+      0.72,
+      car.z + lateralZ + forwardZ * 1.98
+    );
+    transform.rotation.set(0, yaw, 0);
+    transform.updateMatrix();
+    headlights.setMatrixAt(lightIndex, transform.matrix);
+
+    transform.position.set(
+      car.x + lateralX - forwardX * 1.98,
+      0.72,
+      car.z + lateralZ - forwardZ * 1.98
+    );
+    transform.updateMatrix();
+    taillights.setMatrixAt(lightIndex, transform.matrix);
+  }
+}
+
 function buildDowntownTraffic() {
-  // Traffic ambient memakai dua InstancedMesh agar jumlah draw call tetap rendah.
-  // Kendaraan hanya aktif di Downtown; preset mobile dibatasi dua unit.
-  const count = isTouchDevice ? 2 : (gameSettings.quality === 'low' ? 3 : (gameSettings.quality === 'medium' ? 4 : 5));
+  // Kapasitas mobile tetap kecil; arus dua sumbu berbagi empat InstancedMesh.
+  const verticalCount = isTouchDevice ? 2 : (gameSettings.quality === 'low' ? 3 : (gameSettings.quality === 'medium' ? 4 : 5));
+  const horizontalCount = isTouchDevice ? 1 : (gameSettings.quality === 'high' ? 2 : 1);
+  const count = verticalCount + horizontalCount;
   const bodyGeometry = new THREE.BoxGeometry(1.9, 0.62, 4.0);
   const cabinGeometry = new THREE.BoxGeometry(1.52, 0.58, 2.0);
   const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.52, metalness: 0.16 });
@@ -1909,48 +2033,38 @@ function buildDowntownTraffic() {
   const cars = [];
   const transform = new THREE.Object3D();
 
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < verticalCount; i++) {
     const direction = i % 2 === 0 ? 1 : -1;
     cars.push({
+      axis: 'z',
       x: direction > 0 ? -3.5 : 3.5,
-      z: -170 + i * (340 / count),
+      z: -170 + i * (340 / verticalCount),
       direction,
-      speed: 7 + rng() * 4
+      cruiseSpeed: 7 + rng() * 4,
+      speed: 0
     });
-    body.setColorAt(i, new THREE.Color(colors[i % colors.length]));
+  }
+
+  for (let i = 0; i < horizontalCount; i++) {
+    const direction = i % 2 === 0 ? 1 : -1;
+    cars.push({
+      axis: 'x',
+      x: direction > 0 ? -170 : 170,
+      z: direction > 0 ? -3.5 : 3.5,
+      direction,
+      cruiseSpeed: 7 + rng() * 4,
+      speed: 0
+    });
   }
 
   for (let i = 0; i < count; i++) {
-    const car = cars[i];
-    const yaw = car.direction > 0 ? 0 : Math.PI;
-    transform.position.set(car.x, 0.56, car.z);
-    transform.rotation.set(0, yaw, 0);
-    transform.scale.set(1, 1, 1);
-    transform.updateMatrix();
-    body.setMatrixAt(i, transform.matrix);
-
-    transform.position.set(car.x, 1.13, car.z - car.direction * 0.12);
-    transform.updateMatrix();
-    cabin.setMatrixAt(i, transform.matrix);
-
-    for (let side = 0; side < 2; side++) {
-      const x = side === 0 ? -0.62 : 0.62;
-      const lightIndex = i * 2 + side;
-      transform.position.set(car.x + x, 0.72, car.z + car.direction * 1.98);
-      transform.rotation.set(0, yaw, 0);
-      transform.updateMatrix();
-      headlights.setMatrixAt(lightIndex, transform.matrix);
-
-      transform.position.set(car.x + x, 0.72, car.z - car.direction * 1.98);
-      transform.updateMatrix();
-      taillights.setMatrixAt(lightIndex, transform.matrix);
-    }
+    body.setColorAt(i, new THREE.Color(colors[i % colors.length]));
+    setTrafficCarInstances(cars[i], i, transform, body, cabin, headlights, taillights);
   }
 
   for (const batch of [body, cabin, headlights, taillights]) {
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     batch.instanceMatrix.needsUpdate = true;
-    // Traffic bergerak pada rentang jalan yang luas.
     batch.frustumCulled = false;
     batch.castShadow = false;
     batch.receiveShadow = false;
@@ -1961,36 +2075,45 @@ function buildDowntownTraffic() {
 
 function updateAmbientTraffic(dt) {
   if (!ambientTraffic) return;
+  updateDowntownTrafficSignal(dt);
+
   const { cars, body, cabin, headlights, taillights, transform } = ambientTraffic;
+  const phase = downtownTrafficSignal
+    ? DOWNTOWN_SIGNAL_PHASES[downtownTrafficSignal.phaseIndex]
+    : { axis: 'all', aspect: 'red' };
+
   for (let i = 0; i < cars.length; i++) {
     const car = cars[i];
-    car.z += car.direction * car.speed * dt;
-    if (car.direction > 0 && car.z > 205) car.z = -205;
-    else if (car.direction < 0 && car.z < -205) car.z = 205;
+    const position = car.axis === 'z' ? car.z : car.x;
+    const distanceToStop = car.direction > 0 ? 12 - position : position + 12;
+    const greenForLane = phase.axis === car.axis && phase.aspect === 'green';
+    let targetSpeed = car.cruiseSpeed;
 
-    const yaw = car.direction > 0 ? 0 : Math.PI;
-    transform.position.set(car.x, 0.56, car.z);
-    transform.rotation.set(0, yaw, 0);
-    transform.scale.set(1, 1, 1);
-    transform.updateMatrix();
-    body.setMatrixAt(i, transform.matrix);
-
-    transform.position.set(car.x, 1.13, car.z - car.direction * 0.12);
-    transform.updateMatrix();
-    cabin.setMatrixAt(i, transform.matrix);
-
-    for (let side = 0; side < 2; side++) {
-      const x = side === 0 ? -0.62 : 0.62;
-      const lightIndex = i * 2 + side;
-      transform.position.set(car.x + x, 0.72, car.z + car.direction * 1.98);
-      transform.updateMatrix();
-      headlights.setMatrixAt(lightIndex, transform.matrix);
-
-      transform.position.set(car.x + x, 0.72, car.z - car.direction * 1.98);
-      transform.updateMatrix();
-      taillights.setMatrixAt(lightIndex, transform.matrix);
+    // Berhenti sebelum garis henti; kendaraan yang sudah masuk simpang tetap mengosongkannya.
+    if (!greenForLane && distanceToStop > 0) {
+      const brakingDistance = Math.max(0, distanceToStop - 0.45);
+      targetSpeed = Math.min(car.cruiseSpeed, Math.sqrt(2 * 8 * brakingDistance));
     }
+
+    const acceleration = targetSpeed < car.speed ? 9 : 3.5;
+    car.speed += clamp(targetSpeed - car.speed, -acceleration * dt, acceleration * dt);
+    if (!greenForLane && distanceToStop <= 0.45 && distanceToStop > 0) car.speed = 0;
+
+    if (car.axis === 'z') car.z += car.direction * car.speed * dt;
+    else car.x += car.direction * car.speed * dt;
+
+    const progress = car.axis === 'z' ? car.z : car.x;
+    if (car.direction > 0 && progress > 205) {
+      if (car.axis === 'z') car.z = -205;
+      else car.x = -205;
+    } else if (car.direction < 0 && progress < -205) {
+      if (car.axis === 'z') car.z = 205;
+      else car.x = 205;
+    }
+
+    setTrafficCarInstances(car, i, transform, body, cabin, headlights, taillights);
   }
+
   body.instanceMatrix.needsUpdate = true;
   cabin.instanceMatrix.needsUpdate = true;
   headlights.instanceMatrix.needsUpdate = true;
@@ -2204,6 +2327,7 @@ function buildDowntownMap() {
   addRoadLine(-6.6, 0, 0.2, 400, 0xdddddd);
   addRoadLine(6.6, 0, 0.2, 400, 0xdddddd);
   buildDowntownCrosswalks();
+  buildDowntownTrafficSignals();
 
   const palette = ['#2b3240', '#3a4252', '#1f2633', '#453a4f', '#283847'];
   const textures = palette.map(c => makeBuildingTexture(c, 0.55, 'blue'));
