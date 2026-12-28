@@ -213,6 +213,15 @@ try {
     assert.equal(roadSurfaceSelection.dryUsesAsphalt, true, 'day roads should retain the shared dry asphalt material');
     assert.equal(roadSurfaceSelection.nightUsesAsphalt, true, 'night roads should retain the shared dry asphalt material');
 
+    const shadowProfiles = await page.evaluate(() => window.__AMBOX_TEST__.testShadowQualityProfiles());
+    assert.equal(shadowProfiles.lowDesktop.enabled, false, 'desktop Low should disable dynamic shadows');
+    assert.equal(shadowProfiles.mediumDesktop.enabled, true, 'desktop Medium should enable shadows');
+    assert.equal(shadowProfiles.mediumDesktop.mapSize, 1024, 'desktop Medium should use a 1024px shadow map');
+    assert.equal(shadowProfiles.mediumDesktop.coverage, 100, 'desktop Medium should use a balanced shadow coverage volume');
+    assert.equal(shadowProfiles.highDesktop.mapSize, 2048, 'desktop High should use a 2048px shadow map');
+    assert.equal(shadowProfiles.highDesktop.coverage, 140, 'desktop High should cover a wider world area');
+    assert.equal(shadowProfiles.highTouch.enabled, false, 'touch devices should keep dynamic shadows disabled');
+
     const dynamicWorldProfile = await page.evaluate(() => window.__AMBOX_TEST__.testDynamicWorldProfile());
     assert.equal(dynamicWorldProfile.frozen, true, 'dynamic world lighting profiles should be immutable and shared');
     assert.equal(dynamicWorldProfile.count, 7, 'dynamic world should retain all seven day/night keyframes');
