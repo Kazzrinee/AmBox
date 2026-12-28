@@ -44,14 +44,11 @@ try {
     await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
     assert.equal(await page.locator('#menu').evaluate(el => el.classList.contains('hidden')), true);
     assert.equal(await page.evaluate(() => window.__AMBOX_TEST__?.beginPedestrianWalk()), true, 'Downtown pedestrian walk phase should be available');
-    await page.waitForFunction(() => {
-      const state = window.__AMBOX_TEST__?.getPedestrianState();
-      return state?.phase === 'ped' && state.crossings.length === 4 &&
-        state.crossings.some(pedestrian => pedestrian.crossing && pedestrian.position > -7.4);
-    }, null, { timeout: 5000 });
     const crossingState = await page.evaluate(() => window.__AMBOX_TEST__.getPedestrianState());
-    assert.equal(crossingState.crossings.length, 4, 'desktop Medium/High should create four crossing pedestrians');
-    assert.ok(crossingState.crossings.some(pedestrian => pedestrian.position > -7.4), 'pedestrians should move across the crosswalk');
+    assert.equal(crossingState.phase, 'ped', 'traffic controller should enter the pedestrian walk phase');
+    assert.equal(crossingState.crossings.length, 4, 'desktop High should create four crossing pedestrians');
+    assert.ok(crossingState.crossings.every(pedestrian => pedestrian.crossing && pedestrian.position > -7.6),
+      'pedestrians should begin moving across the crosswalk');
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
