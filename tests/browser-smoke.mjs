@@ -515,6 +515,11 @@ try {
     assert.equal(vehicleLighting.reverseBrake, true, 'braking out of reverse should activate brake lights');
     assert.equal(vehicleLighting.reverseLamp, true, 'reverse movement should activate reverse lamps');
     assert.equal(vehicleLighting.coastingNoBrake, true, 'coasting should not falsely illuminate brake or reverse lamps');
+    assert.equal(vehicleLighting.brakeLampBrightens, true, 'brake lamps should brighten while braking');
+    assert.equal(vehicleLighting.reverseLampBrightens, true, 'reverse lamps should brighten while reversing');
+    assert.equal(vehicleLighting.headlightMatchesTheme, true, mapId + ' headlights should match the selected world theme');
+    assert.equal(await page.evaluate(() => window.__AMBOX_TEST__.testVehicleCameraYaw()), true,
+      'vehicle camera yaw should preserve world-facing direction when entering and leaving a car');
     const ambientEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
     assert.equal(ambientEvent.built, true, mapId + ' should build its ambient event');
     assert.equal(ambientEvent.mapId, mapId);
