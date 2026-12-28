@@ -71,6 +71,28 @@ try {
   guest.emit('joinWorld', { code: world.code });
   await guestJoined;
 
+  const invalidAbilitySeen = new Promise(resolve => {
+    const onAbility = () => { host.off('playerAbility', onAbility); resolve(true); };
+    host.on('playerAbility', onAbility);
+    guest.emit('useAbility', { ability: 'admin_override', extra: 'ignored' });
+    setTimeout(() => { host.off('playerAbility', onAbility); resolve(false); }, 150);
+  });
+  assert.equal(await invalidAbilitySeen, false, 'invalid ability names must not be broadcast');
+
+  const invalidShotSeen = new Promise(resolve => {
+    const onShot = () => { host.off('playerShoot', onShot); resolve(true); };
+    host.on('playerShoot', onShot);
+    guest.emit('shoot', { x: 0, y: 0, z: 0, dx: 99, dy: 0, dz: 0 });
+    setTimeout(() => { host.off('playerShoot', onShot); resolve(false); }, 150);
+  });
+  assert.equal(await invalidShotSeen, false, 'malformed shot direction must not be broadcast');
+
+  const validShot = once(host, 'playerShoot');
+  guest.emit('shoot', { x: 0, y: 0, z: 0, dx: 1, dy: 0, dz: 0, extra: 'discarded' });
+  const shotPayload = await validShot;
+  assert.deepEqual(shotPayload[1], { x: 0, y: 0, z: 0, dx: 1, dy: 0, dz: 0 },
+    'valid shot should be relayed using only validated fields');
+
   const fullGuest = await connect(url); sockets.push(fullGuest);
   const fullError = once(fullGuest, 'joinError');
   fullGuest.emit('joinWorld', { code: world.code });
