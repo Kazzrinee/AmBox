@@ -305,6 +305,9 @@ function moveSocketToRoom(socket, roomCode) {
 }
 
 // ================= SOCKET CONNECTION =================
+const VALID_CHARACTER_IDS = new Set(['jett', 'ghost', 'tank', 'runner', 'medic']);
+const VALID_CAR_MODEL_IDS = new Set(['e30', 'supra', 'hellcat']);
+
 const isPlainObject = value => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -312,8 +315,10 @@ const isPlainObject = value => {
 };
 io.on('connection', (socket) => {
   const qName = String(socket.handshake.query.name || 'Player').slice(0, 16);
-  const qChar = String(socket.handshake.query.character || 'ghost');
-  const qCar = String(socket.handshake.query.carModel || 'e30');
+  const requestedCharacter = String(socket.handshake.query.character || 'ghost');
+  const requestedCar = String(socket.handshake.query.carModel || 'e30');
+  const qChar = VALID_CHARACTER_IDS.has(requestedCharacter) ? requestedCharacter : 'ghost';
+  const qCar = VALID_CAR_MODEL_IDS.has(requestedCar) ? requestedCar : 'e30';
 
   players.set(socket.id, {
     id: socket.id,
@@ -517,9 +522,8 @@ io.on('connection', (socket) => {
     if (!worlds[c]) return;
     const me = players.get(socket.id);
     const world = worlds[c];
-    const isSystemWorld = world.creator === 'System';
     const ownsWorld = !!me?.accountKey && world.creatorAccountKey === me.accountKey;
-    if (!isSystemWorld && !ownsWorld) {
+    if (!ownsWorld) {
       return socket.emit('worldError', 'Hanya pemilik akun pembuat dunia yang dapat mengubah dunia ini');
     }
 
@@ -590,7 +594,8 @@ io.on('connection', (socket) => {
   on('setCharacter', ({ character }) => {
     const p = players.get(socket.id);
     if (p) {
-      p.character = String(character || 'ghost');
+      const requested = String(character || 'ghost');
+      p.character = VALID_CHARACTER_IDS.has(requested) ? requested : 'ghost';
       socket.emit('characterSet', p.character);
     }
   });
@@ -598,7 +603,8 @@ io.on('connection', (socket) => {
   on('setCarModel', ({ carModel }) => {
     const p = players.get(socket.id);
     if (p) {
-      p.carModel = String(carModel || 'e30');
+      const requested = String(carModel || 'e30');
+      p.carModel = VALID_CAR_MODEL_IDS.has(requested) ? requested : 'e30';
       socket.emit('carModelSet', p.carModel);
     }
   });
