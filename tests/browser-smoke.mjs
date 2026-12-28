@@ -670,8 +670,18 @@ try {
       mapId + ' should use the correct day/night headlight profile');
     assert.equal(await page.evaluate(() => window.__AMBOX_TEST__.testVehicleCameraYaw()), true,
       'vehicle camera yaw should preserve world-facing direction when entering and leaving a car');
-    assert.deepEqual(await page.evaluate(() => window.__AMBOX_TEST__.testDiscoverySystems()), { hit: 2, miss: -1 },
-      mapId + ' should resolve discovery points along its main road');
+    const discoverySystems = await page.evaluate(() => window.__AMBOX_TEST__.testDiscoverySystems());
+    assert.equal(discoverySystems.hit, 2, mapId + ' should resolve discovery points along its main road');
+    assert.equal(discoverySystems.miss, -1, mapId + ' should reject distant discovery positions');
+    assert.equal(discoverySystems.markerCount, 4, mapId + ' should build four visible discovery beacons');
+    assert.equal(discoverySystems.visibleCount, 4, mapId + ' should show uncollected discovery beacons');
+    assert.equal(discoverySystems.markerOrder, true, mapId + ' discovery beacons should retain stable point order');
+    const discoveryPersistence = await page.evaluate(() => window.__AMBOX_TEST__.testDiscoveryPersistence());
+    assert.equal(discoveryPersistence.first, true, mapId + ' should record a new discovery');
+    assert.equal(discoveryPersistence.duplicateRejected, true, mapId + ' should reject duplicate discovery rewards');
+    assert.equal(discoveryPersistence.persisted, true, mapId + ' should persist discovery progress locally');
+    assert.equal(discoveryPersistence.restored, true, mapId + ' discovery test should restore prior saved progress');
+    assert.equal(await page.locator('#discovery-bar').isVisible(), true, mapId + ' should show the exploration counter');
     const ambientEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
     assert.equal(ambientEvent.built, true, mapId + ' should build its ambient event');
     assert.equal(ambientEvent.mapId, mapId);
