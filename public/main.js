@@ -1009,7 +1009,7 @@ function createProceduralSurfaceTexture(seed, size = 64) {
   return texture;
 }
 
-function createProceduralSurfaceMaterial({ color, roughness, metalness = 0, seed, bumpScale = 0.018, physical = false }) {
+function createProceduralSurfaceMaterial({ color, roughness, metalness = 0, seed, bumpScale = 0.018, physical = false, transparent = false, opacity = 1 }) {
   const texture = createProceduralSurfaceTexture(seed);
   const Material = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
   return new Material({
@@ -1019,6 +1019,8 @@ function createProceduralSurfaceMaterial({ color, roughness, metalness = 0, seed
     roughnessMap: texture,
     bumpMap: texture,
     bumpScale,
+    transparent,
+    opacity,
     ...(physical ? { clearcoat: 0.62, clearcoatRoughness: 0.2 } : {})
   });
 }
@@ -1030,10 +1032,7 @@ const shared = {
   paintedMetal: createProceduralSurfaceMaterial({ color: 0x536171, roughness: 0.42, metalness: 0.62, seed: 11, bumpScale: 0.008 }),
   foliage: createProceduralSurfaceMaterial({ color: 0x2f7d32, roughness: 0.9, metalness: 0, seed: 17, bumpScale: 0.012 }),
   wetAsphalt: createProceduralSurfaceMaterial({ color: 0x303b48, roughness: 0.2, metalness: 0.34, seed: 23, bumpScale: 0.006, physical: true }),
-  glass: Object.assign(
-    createProceduralSurfaceMaterial({ color: 0x16202b, roughness: 0.1, metalness: 0.85, seed: 29, bumpScale: 0.002, physical: true }),
-    { transparent: true, opacity: 0.88 }
-  ),
+  glass: createProceduralSurfaceMaterial({ color: 0x16202b, roughness: 0.1, metalness: 0.85, seed: 29, bumpScale: 0.002, physical: true, transparent: true, opacity: 0.88 }),
   skin: new THREE.MeshStandardMaterial({ color: 0xffcc99, roughness: 0.75, metalness: 0.05 }),
   pants: new THREE.MeshStandardMaterial({ color: 0x232733, roughness: 0.85 }),
   shoe: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.9 }),
@@ -2578,7 +2577,8 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         keys,
         shared: materials.every(material => Object.values(shared).includes(material)),
         textureBacked: materials.every(material => material.roughnessMap && material.bumpMap === material.roughnessMap),
-        textureSizes: textures.map(texture => [texture.image.width, texture.image.height]),
+        missingTextureKeys: keys.filter((key, index) => !textures[index]?.image),
+        textureSizes: textures.map(texture => texture?.image ? [texture.image.width, texture.image.height] : null),
         repeatWrapping: textures.every(texture => texture.wrapS === THREE.RepeatWrapping && texture.wrapT === THREE.RepeatWrapping),
         wetPhysical: shared.wetAsphalt.isMeshPhysicalMaterial === true,
         glassTransparent: shared.glass.transparent === true
