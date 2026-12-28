@@ -189,6 +189,12 @@ try {
       'vehicle exit should remain in the car when every exit point is blocked');
     assert.equal(vehicleExit.exitCompleted, true,
       'vehicle exit should complete when a safe position exists');
+    assert.equal(vehicleExit.enteredVehicle, true,
+      'vehicle entry should activate the selected vehicle');
+    assert.equal(vehicleExit.inputClearedOnEnter, true,
+      'vehicle entry should clear stale keyboard, touch, ADS and pointer state');
+    assert.equal(vehicleExit.inputClearedOnExit, true,
+      'vehicle exit should clear stale keyboard, touch, ADS and pointer state');
     assert.equal(vehicleExit.playerVisibleAfterExit, true,
       'player rig should become visible after leaving a vehicle');
     assert.equal(vehicleExit.finite, true,
