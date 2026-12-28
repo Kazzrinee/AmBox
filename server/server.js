@@ -140,7 +140,8 @@ const DEFAULT_WORLDS = {
 
 // ================= PERSISTENCE =================
 let worlds = {};
-let profiles = {};
+let profiles = Object.create(null);
+const hasProfile = key => Object.hasOwn(profiles, key);
 
 function loadData() {
   try {
@@ -156,7 +157,11 @@ function loadData() {
 
   try {
     if (fs.existsSync(PROFILES_FILE)) {
-      profiles = JSON.parse(fs.readFileSync(PROFILES_FILE, 'utf8')) || {};
+      const loadedProfiles = JSON.parse(fs.readFileSync(PROFILES_FILE, 'utf8'));
+      if (!loadedProfiles || typeof loadedProfiles !== 'object' || Array.isArray(loadedProfiles)) {
+        throw new TypeError('Profile data must be a JSON object');
+      }
+      profiles = Object.assign(Object.create(null), loadedProfiles);
     }
   } catch { profiles = {}; }
 }
@@ -341,7 +346,7 @@ io.on('connection', (socket) => {
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
     if (pass.length < 3 || pass.length > 128) return socket.emit('profileError', 'Password tidak valid');
     const key = uname.toLowerCase();
-    let profile = profiles[key];
+    let profile = hasProfile(key) ? profiles[key] : null;
     if (profile) {
       if (!verifyPassword(pass, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Password salah');
       if (!String(profile.password || '').startsWith('scrypt:')) profile.password = hashPassword(pass);
@@ -356,25 +361,31 @@ io.on('connection', (socket) => {
     const uname = String(username || '').trim().slice(0, 14); const pass = String(password || '');
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
     if (pass.length < 3 || pass.length > 128) return socket.emit('profileError', 'Password tidak valid');
-    const key = uname.toLowerCase(); if (profiles[key]) return socket.emit('profileError', 'Username sudah dipakai');
+    const key = uname.toLowerCase(); if (hasProfile(key)) return socket.emit('profileError', 'Username sudah dipakai');
     const ucode = String(code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
     profiles[key] = { username: uname, password: hashPassword(pass), code: ucode || ('AMB-' + genServerCode().slice(0, 4)), money: 500, kills: 0, level: 1, unlockedWeapons: ['pistol'], unlockedCars: ['e30', 'supra', 'hellcat'], character: qChar, carModel: qCar, speedMultiplier: 1, maxHp: 100, updatedAt: Date.now() };
     attachProfile(key, profiles[key]); saveProfiles(); emitProfile(key, 'profileSaved');
   });
   on('loginProfile', ({ username, password } = {}) => {
-    const key = String(username || '').trim().toLowerCase(); const profile = profiles[key];
-    if (!profile || !verifyPassword(password, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Akun atau password salah');
+    const uname = String(username || '').trim();
+    const pass = String(password || '');
+    if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname) || pass.length < 3 || pass.length > 128) {
+      return socket.emit('profileError', 'Akun atau password salah');
+    }
+    const key = uname.toLowerCase();
+    const profile = hasProfile(key) ? profiles[key] : null;
+    if (!profile || !verifyPassword(pass, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Akun atau password salah');
     if (!String(profile.password || '').startsWith('scrypt:')) profile.password = hashPassword(password);
     delete profile.passwordHash; attachProfile(key, profile); saveProfiles(); emitProfile(key, 'profileLoaded');
   });
   on('fetchProfile', ({ username } = {}) => {
     const key = String(username || '').trim().toLowerCase();
-    if (players.get(socket.id)?.accountKey !== key || !profiles[key]) return socket.emit('profileError', 'Silakan login untuk memuat profil');
+    if (players.get(socket.id)?.accountKey !== key || !hasProfile(key)) return socket.emit('profileError', 'Silakan login untuk memuat profil');
     emitProfile(key, 'profileLoaded');
   });
   on('saveProfile', (data = {}) => {
     const key = String(data.username || '').trim().toLowerCase();
-    if (!key || players.get(socket.id)?.accountKey !== key || !profiles[key]) return socket.emit('profileError', 'Sesi akun tidak valid');
+    if (!key || players.get(socket.id)?.accountKey !== key || !hasProfile(key)) return socket.emit('profileError', 'Sesi akun tidak valid');
     const p = profiles[key];
     p.money = Math.max(0, Math.min(999999999, Number(data.money) || 0)); p.kills = Math.max(0, Math.min(999999999, Number(data.kills) || 0)); p.level = Math.max(1, Math.min(9999, Number(data.level) || 1));
     p.unlockedWeapons = Array.isArray(data.unlockedWeapons) ? data.unlockedWeapons.slice(0, 12).map(String) : (p.unlockedWeapons || ['pistol']);
