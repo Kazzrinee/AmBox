@@ -7,7 +7,7 @@
   <meta name="description" content="Jelajahi dunia 3D AmBox, buat dunia sendiri, dan bermain bersama teman.">
   <meta name="theme-color" content="#080b14">
   <meta name="color-scheme" content="dark">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
   <div id="menu">
@@ -55,48 +55,62 @@
     </div>
     <p class="tagline">OPEN-WORLD FPS • 3D CARS • ANIME CITIES • RAGDOLL • MULTIPLAYER</p>
 
-    <div class="menu-tabs">
-      <button class="tab-btn active" data-tab="play">🎮 Play</button>
-      <button class="tab-btn" data-tab="character">👤 Karakter</button>
-      <button class="tab-btn" data-tab="cars">🚗 Mobil</button>
-      <button class="tab-btn" data-tab="worlds">🏙️ Map & Dunia</button>
-      <button class="tab-btn" data-tab="servers">🌐 Server</button>
-      <button class="tab-btn" data-tab="profile">💼 Profil</button>
-      <button class="tab-btn" id="btn-open-settings">⚙️ Settings</button>
+    <div class="menu-tabs" role="tablist" aria-label="Navigasi utama">
+      <button class="tab-btn active" id="tab-nav-play" type="button" role="tab" aria-selected="true" aria-controls="tab-play" data-tab="play">Play</button>
+      <button class="tab-btn" id="tab-nav-modes" type="button" role="tab" aria-selected="false" aria-controls="tab-modes" data-tab="modes">Mode</button>
+      <button class="tab-btn" id="tab-nav-character" type="button" role="tab" aria-selected="false" aria-controls="tab-character" data-tab="character">Karakter</button>
+      <button class="tab-btn" id="tab-nav-cars" type="button" role="tab" aria-selected="false" aria-controls="tab-cars" data-tab="cars">Garasi</button>
+      <button class="tab-btn" id="tab-nav-worlds" type="button" role="tab" aria-selected="false" aria-controls="tab-worlds" data-tab="worlds">Map & Dunia</button>
+      <button class="tab-btn" id="tab-nav-activities" type="button" role="tab" aria-selected="false" aria-controls="tab-activities" data-tab="activities">Aktivitas</button>
+      <button class="tab-btn" id="tab-nav-servers" type="button" role="tab" aria-selected="false" aria-controls="tab-servers" data-tab="servers">Server</button>
+      <button class="tab-btn" id="tab-nav-profile" type="button" role="tab" aria-selected="false" aria-controls="tab-profile" data-tab="profile">Profil</button>
+      <button class="tab-btn" id="tab-nav-progress" type="button" role="tab" aria-selected="false" aria-controls="tab-progress" data-tab="progress">Progres</button>
+      <button class="tab-btn" id="btn-open-settings" type="button" aria-haspopup="dialog" aria-controls="settings-modal">Settings</button>
     </div>
     <!-- TAB PLAY -->
-    <div class="tab-content" id="tab-play">
+    <div class="tab-content" id="tab-play" role="tabpanel" aria-labelledby="tab-nav-play">
       <div class="card">
-        <h3>🎯 Mode Permainan</h3>
+        <h3>Persiapan Sesi</h3>
+        <div class="session-summary"><span>Mode terpilih</span><strong id="mode-selected-label">Free Roam</strong></div>
+        <p id="mode-selected-summary" class="mode-desc">Jelajahi kota, temukan lokasi, dan selesaikan aktivitas dengan ritme sendiri.</p>
+        <button class="btn-sm" type="button" data-go-tab="modes">Ubah mode permainan</button>
+      </div>
+      <div class="card">
+        <h3>Mulai bermain</h3>
+        <p class="hint-text">Offline untuk bermain sendiri. Online untuk masuk ke dunia global atau bergabung melalui tab Server.</p>
+        <div class="play-buttons">
+          <button id="btn-solo" class="btn-solo" type="button">Main Offline</button>
+          <button id="btn-global-online" class="btn-main" type="button">Main Online Global</button>
+        </div>
+      </div>
+      <p id="menu-status" role="status" aria-live="polite"></p>
+    </div>
+
+    <div class="tab-content hidden" id="tab-modes" role="tabpanel" aria-labelledby="tab-nav-modes">
+      <div class="card">
+        <h3>Pilih mode permainan</h3>
+        <p class="hint-text">Mode menentukan daftar misi dan gaya bermain. Pilihan yang sama dipakai saat membuat dunia baru.</p>
         <div class="mode-grid">
-          <button class="mode-card active" data-mode="free">
-            <div class="mode-icon">🕹️</div>
-            <h4>Free Mode</h4>
-            <p>Jelajahi bebas + misi ringan</p>
+          <button class="mode-card active" type="button" data-mode="free" aria-pressed="true">
+            <span class="mode-icon" aria-hidden="true">FR</span><h4>Free Roam</h4><p>Eksplorasi bebas dan aktivitas kota.</p>
           </button>
-          <button class="mode-card" data-mode="storyline">
-            <div class="mode-icon">📖</div>
-            <h4>Storyline</h4>
-            <p>Cerita berseri + dialog</p>
+          <button class="mode-card" type="button" data-mode="storyline" aria-pressed="false">
+            <span class="mode-icon" aria-hidden="true">ST</span><h4>Storyline</h4><p>Cerita berurutan dan dialog.</p>
           </button>
-          <button class="mode-card" data-mode="sandbox">
-            <div class="mode-icon">🧪</div>
-            <h4>Sandbox</h4>
-            <p>Semua akses terbuka, bebas</p>
+          <button class="mode-card" type="button" data-mode="sandbox" aria-pressed="false">
+            <span class="mode-icon" aria-hidden="true">SB</span><h4>Sandbox</h4><p>Ruang bebas untuk mencoba fitur dunia.</p>
+          </button>
+          <button class="mode-card" type="button" data-mode="explore" aria-pressed="false">
+            <span class="mode-icon" aria-hidden="true">EX</span><h4>Explorer</h4><p>Checkpoint kota dan penemuan lokasi.</p>
           </button>
         </div>
-        <div id="mode-desc" class="mode-desc">Mode Free: Main bebas, misi ringan, semua fitur tersedia.</div>
+        <div id="mode-desc" class="mode-desc" aria-live="polite">Free Roam: Jelajahi kota, temukan lokasi, dan selesaikan aktivitas dengan ritme sendiri.</div>
+        <p class="hint-text">Mode aktif akan disinkronkan ke pengaturan dunia saat kamu membuat server.</p>
       </div>
-
-      <div class="play-buttons">
-        <button id="btn-solo" class="btn-solo">🎮 Main Offline</button>
-        <button id="btn-global-online" class="btn-main">🌐 Main Online Global</button>
-      </div>
-      <p id="menu-status"></p>
     </div>
 
     <!-- TAB CHARACTER -->
-    <div class="tab-content hidden" id="tab-character">
+    <div class="tab-content hidden" id="tab-character" role="tabpanel" aria-labelledby="tab-nav-character">
       <div class="card">
         <h3>👤 Pilih Karakter & Role</h3>
         <div class="chars-grid" id="chars-grid">
@@ -161,7 +175,7 @@
     </div>
 
     <!-- TAB CARS -->
-    <div class="tab-content hidden" id="tab-cars">
+    <div class="tab-content hidden" id="tab-cars" role="tabpanel" aria-labelledby="tab-nav-cars">
       <div class="card">
         <h3>🚗 Pilih Mobil 3D (Referensi Foto 1–3)</h3>
         <div class="cars-grid" id="cars-grid">
@@ -196,7 +210,7 @@
     </div>
 
     <!-- TAB WORLDS -->
-    <div class="tab-content hidden" id="tab-worlds">
+    <div class="tab-content hidden" id="tab-worlds" role="tabpanel" aria-labelledby="tab-nav-worlds">
       <div class="card">
         <h3>🏙️ Pilih Map Kota 3D (Referensi Foto 4–5)</h3>
         <div class="maps-grid" id="maps-grid">
@@ -256,6 +270,7 @@
               <option value="free">Free Mode</option>
               <option value="storyline">Storyline</option>
               <option value="sandbox">Sandbox</option>
+              <option value="explore">Explorer</option>
             </select>
           </label>
           <label>Max Pemain <input id="w-max" type="number" value="16" min="2" max="32"></label>
@@ -280,8 +295,26 @@
       </div>
     </div>
 
-    <!-- TAB SERVERS -->
-    <div class="tab-content hidden" id="tab-servers">
+    <div class="tab-content hidden" id="tab-activities" role="tabpanel" aria-labelledby="tab-nav-activities">
+      <div class="card">
+        <h3>Aktivitas kota</h3>
+        <p class="hint-text">Aktivitas berikut tersedia saat sesi berjalan. Gunakan panel aksi di dalam game untuk memulainya.</p>
+        <div class="activity-grid">
+          <article class="activity-card"><h4>Eksplorasi lokasi</h4><p>Jelajahi tiga map dan dekati penanda penemuan. Progres lokasi tersimpan di perangkat ini.</p><span class="activity-meta">Free Roam dan Explorer</span></article>
+          <article class="activity-card"><h4>Rute berkendara</h4><p>Masuk ke kendaraan, mulai Rute dari panel aksi, lalu lewati checkpoint sesuai urutan.</p><span class="activity-meta">Offline · wajib memakai kendaraan</span></article>
+          <article class="activity-card"><h4>Kontrak kurir</h4><p>Ambil dan antar paket mengikuti penanda. Selesaikan satu kontrak sebelum memulai rute lain.</p><span class="activity-meta">Offline · wajib memakai kendaraan</span></article>
+        </div>
+      </div>
+      <div class="card"><h3>Map yang tersedia</h3><p class="hint-text">Hillside Anime Town, Railway Suburb, dan Downtown Metro. Progres penemuan dipisahkan per map.</p><button class="btn-sm" type="button" data-go-tab="worlds">Pilih map</button></div>
+    </div>
+    <div class="tab-content hidden" id="tab-progress" role="tabpanel" aria-labelledby="tab-nav-progress">
+      <div class="card">
+        <h3>Progres penjelajahan dan mode</h3>
+        <p class="hint-text">Ringkasan diambil dari penyimpanan lokal browser ini. Progres akun online tetap mengikuti sistem profil yang sudah ada.</p>
+        <div id="menu-progress-overview" class="progress-grid" aria-live="polite"><p class="hint-text">Memuat progres...</p></div>
+      </div>
+    </div>
+    <div class="tab-content hidden" id="tab-servers" role="tabpanel" aria-labelledby="tab-nav-servers">
       <div class="card">
         <h3>🌐 Server Aktif (Klik untuk Masuk)</h3>
         <p class="hint-text">Setiap server punya kode 6 karakter. Klik server lalu masukkan kode untuk bergabung.</p>
@@ -298,7 +331,7 @@
     </div>
 
     <!-- TAB PROFILE -->
-    <div class="tab-content hidden" id="tab-profile">
+    <div class="tab-content hidden" id="tab-profile" role="tabpanel" aria-labelledby="tab-nav-profile">
       <div class="card">
         <h3>👤 Akun & Simpan Proyek</h3>
         <div id="account-box">
@@ -465,6 +498,6 @@
     }
   }
   </script>
-  <script type="module" src="./main.js?v=60"></script>
+  <script type="module" src="./main.js?v=61"></script>
 </body>
 </html>
