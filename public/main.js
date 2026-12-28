@@ -2359,7 +2359,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           crossing: pedestrian.crossing
         }))
       };
-    }
+    },
     testVehicleBraking() {
       const forwardTest = { speed: -8, accel: 20, brake: 34, maxSpeed: 30 };
       const reverseTest = { speed: 8, accel: 20, brake: 34, maxSpeed: 30 };
