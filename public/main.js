@@ -2729,7 +2729,19 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       };
     },
     testDowntownInterior() {
+      const original = localRig?.root.position.clone();
+      if (!localRig || !downtownInteriorGroup) return { built: false };
+      localRig.root.position.set(54, 0, 8.8);
+      const entered = toggleDowntownInterior();
+      const entryState = downtownInteriorActive && downtownInteriorGroup.visible
+        && Math.abs(localRig.root.position.x - 300) < 0.001;
+      const exited = toggleDowntownInterior();
+      const exitState = !downtownInteriorActive && !downtownInteriorGroup.visible
+        && Math.abs(localRig.root.position.x - 54) < 0.001;
+      if (original) localRig.root.position.copy(original);
       return {
+        interactionWorks: entered && exited && entryState && exitState,
+
         built: !!downtownInteriorGroup,
         initiallyHidden: !!downtownInteriorGroup && !downtownInteriorGroup.visible,
         colliderCount: downtownInteriorColliders.length,
