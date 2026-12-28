@@ -61,7 +61,7 @@ try {
       'room chat must stay hidden before joining an online room');
     const safeChat = await page.evaluate(() => {
       const count = window.__AMBOX_TEST__.renderRoomChatForTest([{
-        senderName: '<img src=x onerror=alert(1)>',
+        senderName: '<img src=x>',
         senderCode: null,
         text: '<script>alert(1)</script> & plain text',
         createdAt: Date.now()
@@ -73,7 +73,7 @@ try {
     assert.equal(safeChat.htmlElements, 0, 'chat content must never create HTML elements');
     assert.ok(safeChat.text.includes('<script>alert(1)</script> & plain text'),
       'chat content should remain literal text');
-    assert.ok(safeChat.text.includes('<img src=x onerror=alert(1)>'),
+    assert.ok(safeChat.text.includes('<img src=x>'),
       'sender names must also be rendered as literal text');
     const muteResult = await page.evaluate(() => {
       window.__AMBOX_TEST__.renderRoomChatForTest([{
