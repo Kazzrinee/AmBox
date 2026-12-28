@@ -686,6 +686,42 @@ let activeDrivingTrial = null;
 let drivingTrialMarkers = [];
 let suppressDrivingTrialPersistenceForTest = false;
 const DRIVING_TRIAL_RECORDS_KEY = 'ambox_driving_trial_records_v1';
+let activeCourierContract = null;
+let courierContractMarkers = [];
+let courierCargo = null;
+let suppressCourierPersistenceForTest = false;
+const COURIER_RECORDS_KEY = 'ambox_courier_contract_records_v1';
+const COURIER_CONTRACT_PROFILES = Object.freeze({
+  hillside: Object.freeze({
+    id: 'hillside', name: 'Hillside Parcel Run',
+    pickup: Object.freeze({ x: 0, z: -126 }),
+    delivery: Object.freeze({ x: 0, z: 126 }),
+    radius: 6.5, reward: 650, timeBonus: 200, bonusLimit: 38
+  }),
+  railway: Object.freeze({
+    id: 'railway', name: 'Railway Express Delivery',
+    pickup: Object.freeze({ x: -126, z: 0 }),
+    delivery: Object.freeze({ x: 126, z: 0 }),
+    radius: 6.5, reward: 700, timeBonus: 225, bonusLimit: 38
+  }),
+  downtown: Object.freeze({
+    id: 'downtown', name: 'Downtown Parcel Circuit',
+    pickup: Object.freeze({ x: -126, z: 0 }),
+    delivery: Object.freeze({ x: 126, z: 0 }),
+    radius: 6.5, reward: 750, timeBonus: 250, bonusLimit: 38
+  })
+});
+let courierRecords = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(COURIER_RECORDS_KEY) || '{}');
+    return Object.fromEntries(Object.entries(stored).filter(([mapId, value]) =>
+      Object.prototype.hasOwnProperty.call(COURIER_CONTRACT_PROFILES, mapId)
+      && Number.isFinite(value) && value > 0
+    ));
+  } catch {
+    return {};
+  }
+})();
 const DRIVING_TRIAL_PROFILES = Object.freeze({
   hillside: Object.freeze({
     id: 'hillside',
@@ -1852,6 +1888,7 @@ function disposeWorldObjectResources(root) {
 function buildWorld() {
   if (!worldGroup) return;
   resetDrivingTrialForWorldChange();
+  resetCourierContractForWorldChange();
   downtownBuildingColliders = [];
   downtownInteriorColliders = [];
   downtownInteriorGroup = null;
@@ -3425,6 +3462,175 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         const restored = getVehicleWorldCameraYaw(local, vehicle);
         return Math.abs(normalizeVehicleCameraYaw(restored - world)) < 0.000001;
       });
+    },
+    testCourierContractSystems() {
+      const mapIds = Object.keys(COURIER_CONTRACT_PROFILES);
+      const profiles = mapIds.map(mapId => {
+        const profile = getCourierContractProfile(mapId);
+        return {
+          mapId,
+          roadPickup: getVehicleSurfaceAt(profile.pickup.x, profile.pickup.z, mapId).id === 'asphalt',
+          roadDelivery: getVehicleSurfaceAt(profile.delivery.x, profile.delivery.z, mapId).id === 'asphalt',
+          finite: [profile.pickup.x, profile.pickup.z, profile.delivery.x, profile.delivery.z].every(Number.isFinite)
+        };
+      });
+      const activeProfile = getCourierContractProfile(worldConfig.mapId);
+      const pickupClear = !isDowntownBuildingCollision(activeProfile.pickup.x, activeProfile.pickup.z, 1.2);
+      const deliveryClear = !isDowntownBuildingCollision(activeProfile.delivery.x, activeProfile.delivery.z, 1.2);
+      const progression = { profile: activeProfile, stage: 'pickup', status: 'active' };
+      const missed = advanceCourierContractStage(progression, 500, 500);
+      const pickup = advanceCourierContractStage(progression, activeProfile.pickup.x, activeProfile.pickup.z);
+      const delivery = advanceCourierContractStage(progression, activeProfile.delivery.x, activeProfile.delivery.z);
+      return {
+        mapIds,
+        allMapsCovered: mapIds.length === 3 && profiles.every(profile => profile.roadPickup && profile.roadDelivery && profile.finite),
+        activeMapId: worldConfig.mapId,
+        pickupClear, deliveryClear,
+        missedTargetIgnored: missed === false,
+        pickupAdvancesStage: pickup === 'picked-up' && progression.stage === 'delivery',
+        deliveryCompletesContract: delivery === 'delivered' && progression.status === 'complete',
+        timeFormats: formatCourierTime(65.34) === '1:05.34'
+          && formatCourierTime(9.2) === '9.20'
+          && formatCourierTime(59.999) === '1:00.00'
+      };
+    },
+    testCourierContractEntryGate() {
+      const previousVehicle = inVehicle;
+      const previousMode = mode;
+      const previousContract = activeCourierContract;
+      let noVehicleRejected = false;
+      let onlineRejected = false;
+      try {
+        activeCourierContract = null;
+        inVehicle = null;
+        mode = 'local';
+        noVehicleRejected = startCourierContract() === false;
+        inVehicle = { group: new THREE.Group() };
+        mode = 'online';
+        onlineRejected = startCourierContract() === false;
+      } finally {
+        clearCourierContractMarkers();
+        removeCourierCargo();
+        activeCourierContract = previousContract;
+        inVehicle = previousVehicle;
+        mode = previousMode;
+      }
+      return { noVehicleRejected, onlineRejected };
+    },
+    testCourierContractRun() {
+      const profile = getCourierContractProfile(worldConfig.mapId);
+      const previousVehicle = inVehicle;
+      const previousMode = mode;
+      const previousContract = activeCourierContract;
+      const previousMoney = money;
+      const previousRecords = { ...courierRecords };
+      const previousStorage = localStorage.getItem(COURIER_RECORDS_KEY);
+      const previousCargo = courierCargo;
+      const previousSuppress = suppressCourierPersistenceForTest;
+      const fakeVehicle = { group: new THREE.Group() };
+      let started = false;
+      let pickedUp = false;
+      let cargoAttached = false;
+      let completed = false;
+      let reward = 0;
+      let elapsed = 0;
+      try {
+        clearCourierContractMarkers();
+        removeCourierCargo();
+        activeCourierContract = null;
+        inVehicle = fakeVehicle;
+        mode = 'local';
+        suppressCourierPersistenceForTest = true;
+        started = startCourierContract();
+        if (started) {
+          fakeVehicle.group.position.set(profile.pickup.x, 0, profile.pickup.z);
+          updateCourierContract(0.25);
+          pickedUp = activeCourierContract?.stage === 'delivery';
+          cargoAttached = courierCargo?.parent === fakeVehicle.group;
+          fakeVehicle.group.position.set(profile.delivery.x, 0, profile.delivery.z);
+          updateCourierContract(0.25);
+          completed = activeCourierContract?.status === 'complete';
+          reward = money - previousMoney;
+          elapsed = activeCourierContract?.elapsed ?? 0;
+        }
+      } finally {
+        clearCourierContractMarkers();
+        removeCourierCargo();
+        activeCourierContract = previousContract;
+        inVehicle = previousVehicle;
+        mode = previousMode;
+        money = previousMoney;
+        courierRecords = previousRecords;
+        suppressCourierPersistenceForTest = previousSuppress;
+        try {
+          if (previousStorage === null) localStorage.removeItem(COURIER_RECORDS_KEY);
+          else localStorage.setItem(COURIER_RECORDS_KEY, previousStorage);
+        } catch {}
+        courierCargo = previousCargo;
+        updateHUD();
+      }
+      return {
+        started, pickedUp, cargoAttached, completed, reward, elapsed,
+        expectedReward: profile.reward + profile.timeBonus,
+        mapId: profile.id
+      };
+    },
+    testCourierRecordStorage() {
+      const mapId = worldConfig.mapId;
+      const previousRecord = courierRecords[mapId];
+      const previousStorage = localStorage.getItem(COURIER_RECORDS_KEY);
+      let first, slower, faster, persisted;
+      try {
+        delete courierRecords[mapId];
+        localStorage.removeItem(COURIER_RECORDS_KEY);
+        first = saveCourierRecord(mapId, 75.25);
+        slower = saveCourierRecord(mapId, 80);
+        faster = saveCourierRecord(mapId, 70.5);
+        persisted = JSON.parse(localStorage.getItem(COURIER_RECORDS_KEY) || '{}')[mapId];
+      } finally {
+        if (previousRecord === undefined) delete courierRecords[mapId];
+        else courierRecords[mapId] = previousRecord;
+        try {
+          if (previousStorage === null) localStorage.removeItem(COURIER_RECORDS_KEY);
+          else localStorage.setItem(COURIER_RECORDS_KEY, previousStorage);
+        } catch {}
+      }
+      return {
+        firstSetsRecord: first?.isRecord === true && first.bestTime === 75.25,
+        slowerKeepsRecord: slower?.isRecord === false && slower.bestTime === 75.25,
+        fasterReplacesRecord: faster?.isRecord === true && faster.bestTime === 70.5,
+        persistsPerMap: persisted === 70.5
+      };
+    },
+    testCourierWorldReset() {
+      const previousContract = activeCourierContract;
+      const previousCargo = courierCargo;
+      let cancelled = false;
+      let markersCleared = false;
+      let cargoCleared = false;
+      try {
+        clearCourierContractMarkers();
+        removeCourierCargo();
+        activeCourierContract = {
+          profile: getCourierContractProfile(worldConfig.mapId),
+          stage: 'delivery', status: 'active', elapsed: 1
+        };
+        courierCargo = new THREE.Group();
+        courierCargo.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial()));
+        scene.add(courierCargo);
+        const marker = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial());
+        scene.add(marker);
+        courierContractMarkers.push(marker);
+        cancelled = resetCourierContractForWorldChange();
+        markersCleared = courierContractMarkers.length === 0 && marker.parent === null;
+        cargoCleared = courierCargo === null && activeCourierContract === null;
+      } finally {
+        clearCourierContractMarkers();
+        removeCourierCargo();
+        activeCourierContract = previousContract;
+        courierCargo = previousCargo;
+      }
+      return { cancelled, markersCleared, cargoCleared };
     },
     testDrivingTrialSystems() {
       const mapIds = Object.keys(DRIVING_TRIAL_PROFILES);
@@ -5005,6 +5211,7 @@ function enterVehicle(v) {
   yaw = getVehicleLocalCameraYaw(yaw, v.group.rotation.y);
   inVehicle = v;
   v.occupied = true;
+  if (activeCourierContract?.stage === 'delivery') attachCourierCargo(v);
   localRig.root.visible = false;
   if (viewRoot) viewRoot.visible = false;
   showToast('Masuk: ' + CARS[v.carType].name);
@@ -6542,6 +6749,220 @@ function checkMission() {
   }
 }
 
+function getCourierContractProfile(mapId = worldConfig.mapId) {
+  return COURIER_CONTRACT_PROFILES[mapId] || COURIER_CONTRACT_PROFILES.hillside;
+}
+
+function formatCourierTime(seconds) {
+  const safeSeconds = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+  const totalCentiseconds = Math.round(safeSeconds * 100);
+  const minutes = Math.floor(totalCentiseconds / 6000);
+  const secondsWithinMinute = Math.floor((totalCentiseconds % 6000) / 100);
+  const centiseconds = String(totalCentiseconds % 100).padStart(2, '0');
+  const secondsText = minutes > 0
+    ? String(secondsWithinMinute).padStart(2, '0') + '.' + centiseconds
+    : secondsWithinMinute + '.' + centiseconds;
+  return minutes > 0 ? minutes + ':' + secondsText : secondsText;
+}
+
+function advanceCourierContractStage(contract, playerX, playerZ) {
+  if (!contract || contract.status !== 'active'
+    || ![playerX, playerZ].every(Number.isFinite)) return false;
+  const target = contract.stage === 'pickup'
+    ? contract.profile?.pickup : contract.profile?.delivery;
+  if (!target) return false;
+  if (Math.hypot(playerX - target.x, playerZ - target.z) > contract.profile.radius) return false;
+  if (contract.stage === 'pickup') {
+    contract.stage = 'delivery';
+    return 'picked-up';
+  }
+  if (contract.stage === 'delivery') {
+    contract.status = 'complete';
+    return 'delivered';
+  }
+  return false;
+}
+
+function clearCourierContractMarkers() {
+  courierContractMarkers.forEach(marker => disposeTransientMesh(marker));
+  courierContractMarkers = [];
+}
+
+function removeCourierCargo() {
+  if (!courierCargo) return;
+  if (courierCargo.parent) courierCargo.parent.remove(courierCargo);
+  disposeTransientObject(courierCargo);
+  courierCargo = null;
+}
+
+function attachCourierCargo(vehicle) {
+  if (!vehicle?.group) return false;
+  if (!courierCargo) {
+    const packageGroup = new THREE.Group();
+    packageGroup.name = 'ambox-courier-package';
+    const cardboard = new THREE.MeshStandardMaterial({
+      color: 0xb88758, roughness: 0.9, metalness: 0.02
+    });
+    const tape = new THREE.MeshStandardMaterial({
+      color: 0xe4cf8d, roughness: 0.86, metalness: 0.02
+    });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.5, 0.58), cardboard);
+    box.castShadow = true;
+    box.receiveShadow = true;
+    packageGroup.add(box);
+    const verticalTape = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.505, 0.585), tape);
+    packageGroup.add(verticalTape);
+    const topTape = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.025, 0.13), tape);
+    topTape.position.y = 0.255;
+    packageGroup.add(topTape);
+    courierCargo = packageGroup;
+  }
+  if (courierCargo.parent) courierCargo.parent.remove(courierCargo);
+  vehicle.group.add(courierCargo);
+  // Keep the parcel on the rear deck so the first-person driver view stays clear.
+  courierCargo.position.set(0, 1.72, -1.62);
+  courierCargo.rotation.set(0, 0, 0);
+  return true;
+}
+
+function showCourierContractTarget() {
+  clearCourierContractMarkers();
+  if (!activeCourierContract || activeCourierContract.status !== 'active') return;
+  const isPickup = activeCourierContract.stage === 'pickup';
+  const target = isPickup
+    ? activeCourierContract.profile.pickup : activeCourierContract.profile.delivery;
+  const color = isPickup ? 0x6ad9a7 : 0xffc857;
+
+  const ground = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.1, 4.1, 0.12, 28),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false })
+  );
+  ground.position.set(target.x, 0.08, target.z);
+  ground.name = isPickup ? 'courier-pickup-ground' : 'courier-delivery-ground';
+  scene.add(ground);
+
+  const gate = new THREE.Mesh(
+    new THREE.TorusGeometry(3.2, 0.22, 8, 28),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 })
+  );
+  gate.position.set(target.x, 2.7, target.z);
+  gate.name = isPickup ? 'courier-pickup-gate' : 'courier-delivery-gate';
+  gate.rotation.y = activeCourierContract.profile.axis === 'x' ? Math.PI / 2 : 0;
+  scene.add(gate);
+
+  if (isPickup) {
+    const parcel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.72, 0.58, 0.64),
+      new THREE.MeshStandardMaterial({ color: 0xb88758, roughness: 0.9 })
+    );
+    parcel.position.set(target.x, 0.42, target.z);
+    parcel.name = 'courier-pickup-parcel';
+    parcel.castShadow = true;
+    scene.add(parcel);
+    courierContractMarkers.push(ground, gate, parcel);
+  } else {
+    courierContractMarkers.push(ground, gate);
+  }
+}
+
+function saveCourierRecord(mapId, elapsed) {
+  const previous = courierRecords[mapId];
+  const isRecord = !Number.isFinite(previous) || elapsed < previous;
+  if (isRecord) {
+    courierRecords[mapId] = elapsed;
+    try {
+      localStorage.setItem(COURIER_RECORDS_KEY, JSON.stringify(courierRecords));
+    } catch {}
+  }
+  return { isRecord, bestTime: courierRecords[mapId] };
+}
+
+function startCourierContract() {
+  if (!gameStarted || mode === 'online') {
+    showToast(mode === 'online'
+      ? 'Kontrak kurir tersedia di mode offline'
+      : 'Mulai permainan terlebih dahulu');
+    return false;
+  }
+  if (!inVehicle) {
+    showToast('Masuk kendaraan untuk mengambil kontrak kurir');
+    return false;
+  }
+  if (activeDrivingTrial?.status === 'active') {
+    showToast('Selesaikan atau batalkan Rute Berkendara terlebih dahulu');
+    return false;
+  }
+
+  clearCourierContractMarkers();
+  removeCourierCargo();
+  const profile = getCourierContractProfile();
+  activeCourierContract = {
+    profile, stage: 'pickup', elapsed: 0, status: 'active',
+    startedAt: performance.now()
+  };
+  showCourierContractTarget();
+  showToast(profile.name + ' dimulai — ambil paket yang ditandai hijau');
+  updateHUD();
+  return true;
+}
+
+function cancelCourierContract() {
+  if (!activeCourierContract || activeCourierContract.status !== 'active') return false;
+  clearCourierContractMarkers();
+  removeCourierCargo();
+  activeCourierContract = null;
+  showToast('Kontrak kurir dibatalkan');
+  updateHUD();
+  return true;
+}
+
+function resetCourierContractForWorldChange() {
+  const hadActiveContract = activeCourierContract?.status === 'active';
+  clearCourierContractMarkers();
+  removeCourierCargo();
+  activeCourierContract = null;
+  return hadActiveContract;
+}
+
+function completeCourierContract() {
+  if (!activeCourierContract || activeCourierContract.status !== 'active') return;
+  const contract = activeCourierContract;
+  const record = saveCourierRecord(contract.profile.id, contract.elapsed);
+  const timeBonus = contract.elapsed <= contract.profile.bonusLimit
+    ? contract.profile.timeBonus : 0;
+  contract.status = 'complete';
+  contract.bestTime = record.bestTime;
+  contract.isRecord = record.isRecord;
+  contract.timeBonus = timeBonus;
+  contract.reward = contract.profile.reward + timeBonus;
+  clearCourierContractMarkers();
+  removeCourierCargo();
+  money += contract.reward;
+  if (!suppressCourierPersistenceForTest) saveUserProgress();
+  showToast(
+    'Paket terkirim: ' + formatCourierTime(contract.elapsed)
+    + (record.isRecord ? ' — rekor baru' : '')
+    + ' | +' + contract.reward
+  );
+  updateHUD();
+}
+
+function updateCourierContract(dt) {
+  if (!activeCourierContract || activeCourierContract.status !== 'active') return;
+  if (!inVehicle?.group?.position || !Number.isFinite(dt) || dt <= 0) return;
+  activeCourierContract.elapsed += Math.min(dt, 0.05);
+  const position = inVehicle.group.position;
+  const progress = advanceCourierContractStage(activeCourierContract, position.x, position.z);
+  if (progress === 'picked-up') {
+    attachCourierCargo(inVehicle);
+    showCourierContractTarget();
+    showToast('Paket diambil — antar ke tujuan berwarna kuning');
+    updateHUD();
+  } else if (progress === 'delivered') {
+    completeCourierContract();
+  }
+}
+
 function getDrivingTrialProfile(mapId = worldConfig.mapId) {
   return DRIVING_TRIAL_PROFILES[mapId] || DRIVING_TRIAL_PROFILES.hillside;
 }
@@ -6630,6 +7051,10 @@ function startDrivingTrial() {
   }
   if (!inVehicle) {
     showToast('Masuk kendaraan untuk memulai rute');
+    return false;
+  }
+  if (activeCourierContract?.status === 'active') {
+    showToast('Selesaikan atau batalkan kontrak kurir terlebih dahulu');
     return false;
   }
 
@@ -6766,6 +7191,34 @@ function updateHUD() {
   if (drivingTrialButton) {
     drivingTrialButton.textContent = activeDrivingTrial?.status === 'active'
       ? 'Batalkan Rute' : activeDrivingTrial?.status === 'complete' ? 'Ulangi Rute' : 'Rute';
+  }
+  const courierBar = $('courier-bar');
+  if (courierBar) {
+    if (!activeCourierContract) {
+      courierBar.classList.add('hidden');
+      courierBar.textContent = '';
+    } else {
+      courierBar.classList.remove('hidden');
+      const contract = activeCourierContract;
+      if (contract.status === 'active') {
+        const stage = contract.stage === 'pickup' ? 'Ambil paket' : 'Antarkan paket';
+        const remaining = Math.max(0, contract.profile.bonusLimit - contract.elapsed);
+        courierBar.textContent = contract.profile.name + ' | ' + stage
+          + ' | ' + formatCourierTime(contract.elapsed)
+          + ' | Bonus cepat: ' + formatCourierTime(remaining);
+      } else if (contract.status === 'complete') {
+        courierBar.textContent = contract.profile.name + ' selesai | '
+          + formatCourierTime(contract.elapsed)
+          + ' | Rekor: ' + formatCourierTime(contract.bestTime);
+      }
+    }
+  }
+
+  const courierButton = $('btn-courier-contract');
+  if (courierButton) {
+    courierButton.textContent = activeCourierContract?.status === 'active'
+      ? 'Batalkan Kurir'
+      : activeCourierContract?.status === 'complete' ? 'Ulangi Kurir' : 'Kurir';
   }
 
   const hint = $('hint');
@@ -7721,6 +8174,7 @@ function animate() {
   updateWeatherFX(dt);
   checkMission();
   updateDrivingTrial(dt);
+  updateCourierContract(dt);
   // DOM HUD and canvas minimap are presentation work, not simulation work.
   // Refresh at 10 Hz on both platforms instead of repainting every desktop frame.
   if (shouldRefreshGameUI(dt)) {
@@ -7858,6 +8312,10 @@ function setupUI() {
     if (activeDrivingTrial?.status === 'active') cancelDrivingTrial();
     else startDrivingTrial();
   });
+  $('btn-courier-contract')?.addEventListener('click', () => {
+    if (activeCourierContract?.status === 'active') cancelCourierContract();
+    else startCourierContract();
+  });
   $('btn-reset-settings')?.addEventListener('click', () => {
     gameSettings = { ...DEFAULT_SETTINGS };
     saveGameSettings();
@@ -7927,6 +8385,7 @@ function setupUI() {
         const newV = createVehicle(pos.x, pos.z, selectedCar, selectedCarColor, rot);
         inVehicle = newV;
         newV.occupied = true;
+        if (activeCourierContract?.stage === 'delivery') attachCourierCargo(newV);
       }
 
       if (mode === 'online' && socket?.connected) {
