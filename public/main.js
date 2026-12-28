@@ -71,15 +71,44 @@ let gameSettings = (() => {
 function saveGameSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(gameSettings));
 }
+function getShadowQualityProfile(quality, touchDevice = isTouchDevice) {
+  const enabled = !touchDevice && quality !== 'low';
+  return {
+    enabled,
+    mapSize: enabled && quality === 'high' ? 2048 : 1024,
+    coverage: quality === 'high' ? 140 : 100,
+    near: 1,
+    far: 360,
+    bias: -0.0004
+  };
+}
+
+function applyShadowQualitySettings() {
+  if (!renderer || !sunLight) return;
+  const profile = getShadowQualityProfile(gameSettings.quality);
+  renderer.shadowMap.enabled = profile.enabled;
+  sunLight.castShadow = profile.enabled;
+  const shadow = sunLight.shadow;
+  const sizeChanged = shadow.mapSize.x !== profile.mapSize || shadow.mapSize.y !== profile.mapSize;
+  if (sizeChanged) {
+    shadow.map?.dispose?.();
+    shadow.map = null;
+    shadow.mapSize.set(profile.mapSize, profile.mapSize);
+  }
+  shadow.camera.left = -profile.coverage;
+  shadow.camera.right = profile.coverage;
+  shadow.camera.top = profile.coverage;
+  shadow.camera.bottom = -profile.coverage;
+  shadow.camera.near = profile.near;
+  shadow.camera.far = profile.far;
+  shadow.bias = profile.bias;
+  shadow.camera.updateProjectionMatrix();
+}
+
 function applyGameSettings() {
   if (renderer) {
     applyRenderResolution();
-    const shadowsEnabled = !isTouchDevice && gameSettings.quality !== 'low';
-    renderer.shadowMap.enabled = shadowsEnabled;
-    if (sunLight) sunLight.castShadow = shadowsEnabled;
-    sunLight?.shadow?.mapSize?.setScalar?.(gameSettings.quality === 'high' && !isTouchDevice ? 2048 : 1024);
-    sunLight?.shadow?.map?.dispose?.();
-    sunLight?.shadow?.map && (sunLight.shadow.map = null);
+    applyShadowQualitySettings();
   }
   if (renderer && scene && camera && advancedGraphicsQuality !== gameSettings.quality) {
     rebuildAdvancedGraphicsForQuality();
@@ -2593,6 +2622,14 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         stormUsesWet: getRoadSurfaceMaterial(0x2b2e35, 'storm') === shared.wetAsphalt,
         dryUsesAsphalt: getRoadSurfaceMaterial(0x2b2e35, 'day') === shared.asphalt,
         nightUsesAsphalt: getRoadSurfaceMaterial(0x2b2e35, 'night') === shared.asphalt
+      };
+    },
+    testShadowQualityProfiles() {
+      return {
+        lowDesktop: getShadowQualityProfile('low', false),
+        mediumDesktop: getShadowQualityProfile('medium', false),
+        highDesktop: getShadowQualityProfile('high', false),
+        highTouch: getShadowQualityProfile('high', true)
       };
     },
     beginPedestrianWalk() {
@@ -5698,17 +5735,8 @@ function initThree() {
 
   sunLight = new THREE.DirectionalLight(0xfff2dd, 2.8);
   sunLight.position.set(70, 110, 50);
-  sunLight.castShadow = !isTouchDevice && gameSettings.quality !== 'low';
-  const shadowSize = gameSettings.quality === 'high' && !isTouchDevice ? 2048 : 1024;
-  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
-  sunLight.shadow.camera.left = -110;
-  sunLight.shadow.camera.right = 110;
-  sunLight.shadow.camera.top = 110;
-  sunLight.shadow.camera.bottom = -110;
-  sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = 320;
-  sunLight.shadow.bias = -0.0004;
   scene.add(sunLight);
+  applyShadowQualitySettings();
 
   applyTheme(worldConfig.theme);
 
