@@ -2335,6 +2335,31 @@ function updateDowntownPedestrians(dt) {
 }
 
 
+// Test-only controls are exposed only when the explicit browser-test query is present.
+if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
+  window.__AMBOX_TEST__ = {
+    beginPedestrianWalk() {
+      if (!downtownTrafficSignal) return false;
+      downtownTrafficSignal.phaseIndex = DOWNTOWN_SIGNAL_PHASES.findIndex(
+        phase => phase.axis === 'ped' && phase.aspect === 'walk'
+      );
+      downtownTrafficSignal.elapsed = 0;
+      updateDowntownTrafficSignalVisuals();
+      return downtownTrafficSignal.phaseIndex >= 0;
+    },
+    getPedestrianState() {
+      return {
+        phase: DOWNTOWN_SIGNAL_PHASES[downtownTrafficSignal?.phaseIndex]?.axis ?? null,
+        crossings: (ambientCrossingPedestrians || []).map(pedestrian => ({
+          position: pedestrian.position,
+          crossing: pedestrian.crossing
+        }))
+      };
+    }
+  };
+}
+
+
 function buildDowntownStreetlights() {
   // Lampu jalan Downtown dibuat dalam tiga batch instanced: tiang, lengan, dan kepala lampu.
   // Kepala memakai emissive material agar intensitasnya mengikuti siklus siang-malam.
