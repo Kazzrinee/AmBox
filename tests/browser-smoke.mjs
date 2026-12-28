@@ -185,6 +185,20 @@ try {
       'reverse throttle should brake before changing direction from forward');
     assert.ok(vehicleHandling.reverseLaunch < 0,
       'reverse throttle should move backward after the vehicle stops');
+    const drivingTrialSystems = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialSystems());
+    assert.equal(drivingTrialSystems.allMapsCovered, true, 'driving trial should include valid asphalt checkpoints on all three maps');
+    assert.equal(drivingTrialSystems.activeMapId, 'downtown', 'Downtown trial test should run on the selected Downtown map');
+    assert.equal(drivingTrialSystems.activeMapWaypointsClear, true, 'Downtown driving trial checkpoints should be clear of building colliders');
+    assert.equal(drivingTrialSystems.missedCheckpointIgnored, true, 'driving trial should ignore a player outside the active checkpoint');
+    assert.equal(drivingTrialSystems.checkpointsAdvanceInOrder, true, 'driving trial should advance each checkpoint in order');
+    assert.equal(drivingTrialSystems.finalCheckpointCompletes, true, 'driving trial should finish after its final checkpoint');
+    assert.equal(drivingTrialSystems.timeFormats, true, 'driving trial timer should format minutes and seconds consistently');
+    assert.equal(await page.locator('#btn-driving-trial').isVisible(), true, 'driving trial should be available in the in-game quick controls');
+    const drivingTrialRun = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialRun());
+    assert.equal(drivingTrialRun.started, true, 'driving trial should start when a vehicle is occupied');
+    assert.equal(drivingTrialRun.completed, true, 'driving trial should complete after all Downtown checkpoints');
+    assert.equal(drivingTrialRun.checkpointCount, 4, 'driving trial should count all four checkpoints');
+    assert.equal(drivingTrialRun.reward, drivingTrialRun.expectedReward, 'driving trial should award the map reward exactly once');
     const vehicleBuilding = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleBuildingCollision());
     assert.equal(vehicleBuilding.cornerCollisionDetected, true,
       'vehicle should detect building collision on a diagonal approach');
@@ -537,6 +551,18 @@ try {
     assert.equal(livingCity.pedestrianFinite, true, mapId + ' pedestrian state should remain finite');
     assert.equal(livingCity.signalControlled, false, mapId + ' should not inherit Downtown-only traffic signals');
     assert.equal(livingCity.railwayTrafficAvoidsTracks, true, mapId + ' traffic should stay off the railway tracks');
+    const drivingTrialSystems = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialSystems());
+    assert.equal(drivingTrialSystems.allMapsCovered, true, mapId + ' driving trial should include valid asphalt checkpoints on all three maps');
+    assert.equal(drivingTrialSystems.activeMapId, mapId);
+    assert.equal(drivingTrialSystems.activeMapWaypointsClear, true, mapId + ' driving trial checkpoints should avoid building colliders');
+    assert.equal(drivingTrialSystems.missedCheckpointIgnored, true, mapId + ' driving trial should ignore distant checkpoints');
+    assert.equal(drivingTrialSystems.checkpointsAdvanceInOrder, true, mapId + ' driving trial checkpoints should advance in order');
+    assert.equal(drivingTrialSystems.finalCheckpointCompletes, true, mapId + ' driving trial should complete its route');
+    const drivingTrialRun = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialRun());
+    assert.equal(drivingTrialRun.started, true, mapId + ' driving trial should start in an occupied vehicle');
+    assert.equal(drivingTrialRun.completed, true, mapId + ' driving trial should complete on its final checkpoint');
+    assert.equal(drivingTrialRun.checkpointCount, 4, mapId + ' driving trial should process every checkpoint');
+    assert.equal(drivingTrialRun.reward, drivingTrialRun.expectedReward, mapId + ' driving trial should award the correct map reward');
     const mapCollision = await page.evaluate(() => window.__AMBOX_TEST__.testMapBuildingCollision());
     assert.equal(mapCollision.mapId, mapId);
     assert.ok(mapCollision.count > 0, mapId + ' should register generated building colliders');
