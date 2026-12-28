@@ -356,6 +356,8 @@ io.on('connection', (socket) => {
     roomCode: null,
     accountKey: null,
     lastMoveAt: 0,
+    lastWorldCreateAt: 0,
+    lastJoinAt: 0,
     lastShootAt: 0,
     lastAbilityAt: 0,
     lastMissionAt: 0,
@@ -521,6 +523,13 @@ io.on('connection', (socket) => {
 
   // ================= DUNIA / SERVER =================
   on('createWorld', (cfg = {}) => {
+    const creator = players.get(socket.id);
+    if (!creator) return;
+    const now = Date.now();
+    if (now - creator.lastWorldCreateAt < 15000) {
+      return socket.emit('worldError', 'Tunggu 15 detik sebelum membuat dunia lagi');
+    }
+    creator.lastWorldCreateAt = now;
     let code = sanitizeCode(cfg.code);
     if (code.length !== 6 || worlds[code]) {
       do { code = genServerCode(); } while (worlds[code]);
@@ -607,12 +616,18 @@ io.on('connection', (socket) => {
       return socket.emit('joinError', 'Server dengan kode ' + c + ' tidak ditemukan');
     }
     const player = players.get(socket.id);
+    if (!player) return;
     const room = worlds[c];
-    const alreadyInRoom = player?.roomCode === c;
+    const alreadyInRoom = player.roomCode === c;
+    const now = Date.now();
+    if (!alreadyInRoom && now - player.lastJoinAt < 500) {
+      return socket.emit('joinError', 'Tunggu sebentar sebelum bergabung ke dunia lain');
+    }
     const capacity = Math.min(32, Math.max(2, Number(room.maxPlayers) || 16));
     if (!alreadyInRoom && getRoomPlayerCount(c) >= capacity) {
       return socket.emit('joinError', 'Server penuh');
     }
+    if (!alreadyInRoom) player.lastJoinAt = now;
     moveSocketToRoom(socket, c);
   });
 
