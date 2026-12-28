@@ -1842,7 +1842,7 @@ function buildMapAmbientEvent(mapId) {
 function updateAmbientEvent(dt) {
   const event = ambientEventState;
   if (!event || !Number.isFinite(dt) || dt <= 0) return;
-  event.elapsed += Math.min(dt, 1);
+  event.elapsed += dt;
   const phase = event.elapsed % event.cycleDuration;
   const active = phase < event.activeDuration;
   if (active === event.active) return;
