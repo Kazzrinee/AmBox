@@ -359,6 +359,7 @@ io.on('connection', (socket) => {
     lastShootAt: 0,
     lastAbilityAt: 0,
     lastMissionAt: 0,
+    lastInviteAt: 0,
     lastHitAt: 0
   });
 
@@ -500,15 +501,20 @@ io.on('connection', (socket) => {
   });
 
   on('inviteFriend', ({ code, roomCode }) => {
-    const c = String(code || '').toUpperCase();
-    const targetSid = codeToSocket.get(c);
-    if (!targetSid) return;
-    const room = worlds[roomCode];
-    if (!room) return;
     const sender = players.get(socket.id);
+    const friendCode = String(code || '').trim().toUpperCase();
+    const requestedRoomCode = sanitizeCode(roomCode);
+    const targetSid = codeToSocket.get(friendCode);
+    const room = worlds[requestedRoomCode];
+    if (!sender?.code || !sender.roomCode || sender.roomCode !== requestedRoomCode || !room
+      || !/^[A-Z0-9-]{4,12}$/.test(friendCode) || friendCode === sender.code
+      || !targetSid || targetSid === socket.id) return;
+    const now = Date.now();
+    if (now - sender.lastInviteAt < 3000) return;
+    sender.lastInviteAt = now;
     io.to(targetSid).emit('friendInvite', {
-      fromName: sender?.name || 'Player',
-      fromCode: sender?.code || '',
+      fromName: sender.name || 'Player',
+      fromCode: sender.code,
       roomCode: room.code
     });
   });
