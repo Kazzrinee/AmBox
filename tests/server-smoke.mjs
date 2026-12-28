@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { io as createSocket } from 'socket.io-client';
@@ -133,7 +133,60 @@ try {
   await stillServing;
   assert.equal(server.exitCode, null, 'malformed payloads must not stop the server');
 
-  console.log('AmBox backend smoke tests passed: room capacity and slot recovery.');
+  for (const username of ['constructor', '__proto__']) {
+    const registered = once(hostile, 'profileSaved');
+    hostile.emit('registerProfile', { username, password: 'valid-test-password' });
+    await registered;
+    const denied = once(hostile, 'profileError');
+    hostile.emit('loginProfile', { username, password: '' });
+    assert.match(await denied, /akun atau password salah/i,
+      'prototype-named accounts must never authenticate with an empty password');
+  }
+
+  const corruptDir = await mkdtemp(path.join(os.tmpdir(), 'ambox-corrupt-profile-'));
+  const corruptFile = path.join(corruptDir, 'ambox_profiles.json');
+  const corruptContents = '{ invalid profile json; preserve this file';
+  await writeFile(corruptFile, corruptContents, 'utf8');
+  const corruptPort = await reservePort();
+  const corruptServer = spawn(process.execPath, ['server.js'], {
+    cwd: path.resolve('..', 'server'),
+    env: { ...process.env, PORT: String(corruptPort), AMBOX_DATA_DIR: corruptDir, NODE_ENV: 'test' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  const corruptLogs = [];
+  corruptServer.stdout.on('data', chunk => corruptLogs.push(String(chunk)));
+  corruptServer.stderr.on('data', chunk => corruptLogs.push(String(chunk)));
+  let corruptSocket;
+  try {
+    const corruptUrl = 'http://127.0.0.1:' + corruptPort;
+    let corruptReady = false;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      if (corruptServer.exitCode !== null) throw new Error('Corrupt-data backend exited: ' + corruptLogs.join(''));
+      try {
+        const response = await fetch(corruptUrl + '/health');
+        if (response.ok) { corruptReady = true; break; }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    assert.equal(corruptReady, true, 'backend should remain available when profile JSON is corrupt');
+    corruptSocket = await connect(corruptUrl);
+    const storageError = once(corruptSocket, 'profileError');
+    corruptSocket.emit('registerProfile', { username: 'newaccount', password: 'valid-test-password' });
+    assert.match(await storageError, /penyimpanan profil bermasalah/i);
+    assert.equal(await readFile(corruptFile, 'utf8'), corruptContents,
+      'corrupt profile file must remain byte-for-byte unchanged');
+  } finally {
+    corruptSocket?.disconnect();
+    corruptServer.kill('SIGTERM');
+    await new Promise(resolve => {
+      if (corruptServer.exitCode !== null) return resolve();
+      corruptServer.once('exit', resolve);
+      setTimeout(resolve, 3000);
+    });
+    await rm(corruptDir, { recursive: true, force: true });
+  }
+
+  console.log('AmBox backend smoke tests passed: room capacity, payload validation, prototype-safe login, and corrupt profile preservation.');
 } finally {
   for (const socket of sockets) socket.disconnect();
   server.kill('SIGTERM');
