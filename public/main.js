@@ -2611,14 +2611,14 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       };
       const traffic = { axis: 'z', x: 0, z: 2, direction: -1, speed: 4 };
       const initialSpeed = vehicle.speed;
-      const collided = resolveVehicleTrafficCollision(vehicle, traffic, 0.016);
+      const collided = resolveVehicleTrafficCollision(vehicle, traffic);
       const distance = Math.hypot(
         vehicle.group.position.x - traffic.x,
         vehicle.group.position.z - traffic.z
       );
       const speedAfterImpact = vehicle.speed;
       const cooldownAfterImpact = vehicle.collisionCooldown;
-      const repeatCollision = resolveVehicleTrafficCollision(vehicle, traffic, 0.016);
+      const repeatCollision = resolveVehicleTrafficCollision(vehicle, traffic);
       return {
         collided,
         distance,
@@ -2631,6 +2631,24 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           && Number.isFinite(vehicle.group.position.z)
           && Number.isFinite(vehicle.speed)
       };
+    },
+    testVehicleCollisionCooldownFrameRate() {
+      const previousTraffic = ambientTraffic;
+      const vehicle = {
+        group: { position: { x: 0, z: 0 }, rotation: { y: 0 } },
+        speed: 8,
+        lateralSpeed: 0,
+        collisionCooldown: 0.32
+      };
+      ambientTraffic = {
+        cars: Array.from({ length: 5 }, (_, index) => ({
+          axis: 'z', x: 30 + index * 4, z: 30, direction: 1, speed: 0
+        }))
+      };
+      const collisions = resolveVehicleTrafficCollisions(vehicle, 0.016);
+      const cooldownAfterFrame = vehicle.collisionCooldown;
+      ambientTraffic = previousTraffic;
+      return { collisions, cooldownAfterFrame, finite: Number.isFinite(cooldownAfterFrame) };
     },
     testVehicleDrift() {
       const makeCar = (carType, grip) => ({
@@ -3460,8 +3478,7 @@ function getVehicleSteeringAuthority(v, surface = getVehicleSurfaceAt(
   return clamp(speedAuthority * (v.grip ?? 1) * getVehicleTractionFactor(v, surface), 0.35, 1.12);
 }
 
-function resolveVehicleTrafficCollision(v, trafficCar, dt) {
-  v.collisionCooldown = Math.max(0, (v.collisionCooldown || 0) - Math.max(0, dt));
+function resolveVehicleTrafficCollision(v, trafficCar) {
   const dx = v.group.position.x - trafficCar.x;
   const dz = v.group.position.z - trafficCar.z;
   const distanceSq = dx * dx + dz * dz;
@@ -3493,10 +3510,11 @@ function resolveVehicleTrafficCollision(v, trafficCar, dt) {
 }
 
 function resolveVehicleTrafficCollisions(v, dt) {
+  v.collisionCooldown = Math.max(0, (v.collisionCooldown || 0) - Math.max(0, dt));
   if (!ambientTraffic?.cars?.length) return 0;
   let collisions = 0;
   for (let i = 0; i < ambientTraffic.cars.length; i++) {
-    if (resolveVehicleTrafficCollision(v, ambientTraffic.cars[i], dt)) collisions++;
+    if (resolveVehicleTrafficCollision(v, ambientTraffic.cars[i])) collisions++;
   }
   return collisions;
 }
