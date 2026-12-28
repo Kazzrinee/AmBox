@@ -245,6 +245,13 @@ try {
     assert.equal(downtownInteriorAvailability.doorClear, true, 'Downtown entrance should remain clear');
     const downtownInteriorInteraction = await page.evaluate(() => window.__AMBOX_TEST__.testMapInteriorInteraction());
     assert.equal(downtownInteriorInteraction.works, true, 'Downtown interior should support enter and exit');
+    const downtownLivingCity = await page.evaluate(() => window.__AMBOX_TEST__.testLivingCityMapSystems());
+    assert.equal(downtownLivingCity.mapId, 'downtown');
+    assert.ok(downtownLivingCity.trafficCount >= 3, 'Downtown should retain its traffic budget');
+    assert.ok(downtownLivingCity.pedestrianCount >= 4, 'Downtown should retain its pedestrian budget');
+    assert.equal(downtownLivingCity.trafficFinite, true);
+    assert.equal(downtownLivingCity.pedestrianFinite, true);
+    assert.equal(downtownLivingCity.signalControlled, true, 'Downtown should retain its traffic signal system');
 
     const downtownBuildingCollision = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownBuildingCollision());
     assert.equal(downtownBuildingCollision.blockedInside, true, 'building collision should block the building footprint');
