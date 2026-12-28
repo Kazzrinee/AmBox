@@ -2164,6 +2164,38 @@ function buildDowntownStreetlights() {
   }
 }
 
+
+function buildDowntownCrosswalks() {
+  // Zebra crossing pada dua sisi jalan utama, satu batch untuk seluruh marka.
+  const stripeCount = 16;
+  const geometry = new THREE.BoxGeometry(0.68, 0.025, 1.2);
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xd9dce0,
+    roughness: 0.88,
+    metalness: 0
+  });
+  const stripes = new THREE.InstancedMesh(geometry, material, stripeCount);
+  const transform = new THREE.Object3D();
+  let index = 0;
+
+  for (const z of [-9.2, 9.2]) {
+    for (let i = 0; i < 8; i++) {
+      const x = -5.6 + i * 1.6;
+      transform.position.set(x, 0.15, z);
+      transform.rotation.set(0, 0, 0);
+      transform.scale.set(1, 1, 1);
+      transform.updateMatrix();
+      stripes.setMatrixAt(index++, transform.matrix);
+    }
+  }
+
+  stripes.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+  stripes.instanceMatrix.needsUpdate = true;
+  stripes.castShadow = false;
+  stripes.receiveShadow = false;
+  worldGroup.add(stripes);
+}
+
 function buildDowntownMap() {
   // Metro kota padat (malam / neon)
   addRoadStrip(0, 0, 14, 400, 0x20232b);
@@ -2171,6 +2203,7 @@ function buildDowntownMap() {
   addRoadLine(0, 0, 0.35, 400, 0xffd166);
   addRoadLine(-6.6, 0, 0.2, 400, 0xdddddd);
   addRoadLine(6.6, 0, 0.2, 400, 0xdddddd);
+  buildDowntownCrosswalks();
 
   const palette = ['#2b3240', '#3a4252', '#1f2633', '#453a4f', '#283847'];
   const textures = palette.map(c => makeBuildingTexture(c, 0.55, 'blue'));
