@@ -228,6 +228,22 @@ try {
     assert.equal(downtownSidewalks.finite, true, 'sidewalk transforms should remain finite');
     assert.equal(downtownSidewalks.bounds, true, 'sidewalk segments should stay inside the district bounds');
 
+    const downtownChunks = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownSpatialChunks());
+    assert.equal(downtownChunks.deterministic, true,
+      'spatial chunk grouping should remain deterministic regardless of input order');
+    assert.equal(downtownChunks.totalItems, 6,
+      'spatial chunk grouping should retain every valid item');
+    assert.equal(downtownChunks.validKeys, true,
+      'spatial chunk identifiers should use stable integer grid coordinates');
+    assert.equal(downtownChunks.finite, true,
+      'spatial chunk lookup should reject invalid coordinates');
+    assert.ok(downtownChunks.stats.buildingChunks > 1,
+      'Downtown building batches should be split across spatial chunks');
+    assert.ok(downtownChunks.stats.signChunks > 0,
+      'Downtown neon sign batches should use spatial chunks');
+    assert.ok(downtownChunks.stats.maxInstancesPerChunk <= 32,
+      'Downtown building instance batches should remain bounded per chunk');
+
     const downtownAlleys = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownAlleyNetwork());
     assert.equal(downtownAlleys.count >= downtownAlleys.minimum, true, 'downtown should generate a useful alley network');
     assert.equal(downtownAlleys.count <= downtownAlleys.maximum, true, 'downtown alley count should stay bounded for mobile');
