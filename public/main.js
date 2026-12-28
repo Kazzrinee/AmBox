@@ -2634,6 +2634,19 @@ function disposeTransientMesh(mesh) {
   }
 }
 
+function disposeTransientObject(root) {
+  if (!root) return;
+  scene.remove(root);
+  root.traverse(child => {
+    child.geometry?.dispose();
+    if (Array.isArray(child.material)) {
+      for (const material of child.material) material?.dispose();
+    } else {
+      child.material?.dispose();
+    }
+  });
+}
+
 function updateTracersAndParticles(dt) {
   for (let i = tracers.length - 1; i >= 0; i--) {
     const tracer = tracers[i];
@@ -2851,7 +2864,7 @@ function respawnLocal() {
   money = Math.max(0, money - 100);
   wantedLevel = 0;
   wantedTimer = 0;
-  policeUnits.forEach(p => scene.remove(p.group));
+  policeUnits.forEach(p => disposeTransientObject(p.group));
   policeUnits = [];
   policeOfficers.forEach(o => { if (o.alive) ragdollifyRig(o.rig, new THREE.Vector3(0, 1, 0), 5); });
   policeOfficers = [];
@@ -2874,7 +2887,7 @@ function addWanted(stars) {
 }
 
 function spawnPolice() {
-  policeUnits.forEach(p => scene.remove(p.group));
+  policeUnits.forEach(p => disposeTransientObject(p.group));
   policeUnits = [];
 
   for (let i = 0; i < wantedLevel; i++) {
@@ -2930,7 +2943,7 @@ function updateWanted(dt) {
     wantedLevel--;
     wantedTimer = 25;
     if (wantedLevel === 0) {
-      policeUnits.forEach(p => scene.remove(p.group));
+      policeUnits.forEach(p => disposeTransientObject(p.group));
       policeUnits = [];
       policeOfficers.forEach(o => { if (o.alive) { ragdollifyRig(o.rig, new THREE.Vector3(0, 1, 0), 4); o.alive = false; } });
       policeOfficers = [];
