@@ -228,6 +228,15 @@ try {
     assert.equal(downtownSidewalks.finite, true, 'sidewalk transforms should remain finite');
     assert.equal(downtownSidewalks.bounds, true, 'sidewalk segments should stay inside the district bounds');
 
+    const downtownAlleys = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownAlleyNetwork());
+    assert.equal(downtownAlleys.count >= downtownAlleys.minimum, true, 'downtown should generate a useful alley network');
+    assert.equal(downtownAlleys.count <= downtownAlleys.maximum, true, 'downtown alley count should stay bounded for mobile');
+    assert.equal(downtownAlleys.finite, true, 'downtown alley transforms should remain finite');
+    assert.equal(downtownAlleys.insideDistrict, true, 'downtown alleys should stay inside district bounds');
+    assert.equal(downtownAlleys.roadClear, true, 'downtown alleys should not overlap main roads');
+    assert.equal(downtownAlleys.plazaClear, true, 'downtown alleys should not overlap the landmark plaza');
+    assert.equal(downtownAlleys.bothAxes, true, 'downtown alleys should connect blocks along both axes');
+
     const downtownPlaza = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownLandmarkPlaza());
     assert.deepEqual(downtownPlaza.center, [30, 30], 'downtown landmark plaza should use its deterministic reserved location');
     assert.equal(downtownPlaza.footprint, 18, 'downtown landmark plaza should stay within its planned footprint');
