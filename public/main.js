@@ -3230,7 +3230,7 @@ function buildDowntownCrosswalks() {
 }
 function getDowntownAlleySegments() {
   const segments = [];
-  const corridorOffsets = [-144, -108, -72, -36, 36, 72, 108, 144];
+  const corridorOffsets = [-144, -72, 72, 144];
   const segmentLength = 17.5;
   const halfLength = segmentLength / 2;
 
