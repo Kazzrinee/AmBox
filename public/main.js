@@ -3304,7 +3304,8 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
 
       return {
         cornerCollisionDetected: slide.collided,
-        slidesAlongClearAxis: slide.axis === 'x' && slidePosition.x === 3 && slidePosition.z === 0,
+        slidesAlongClearAxis: slide.axis === 'x' && slidePosition.x === 3
+          && slidePosition.z > 0 && slidePosition.z < 1.51,
         blockedByWall: blocked.collided && blocked.axis === 'z',
         remainsOutsideWall: blocked.collided && blockedPosition.z > 0 && blockedPosition.z < 1.51,
         sweptWallDetected: swept.collided,
@@ -4893,23 +4894,29 @@ function resolveVehicleTrafficCollisions(v, dt) {
   return collisions;
 }
 
-function isBuildingMovementPathClear(fromX, fromZ, toX, toZ, radius, colliders = null, maxStep = 0.35) {
+function traceBuildingMovementPath(fromX, fromZ, toX, toZ, radius, colliders = null, maxStep = 0.35) {
   if (![fromX, fromZ, toX, toZ, radius, maxStep].every(Number.isFinite) || radius < 0 || maxStep <= 0) {
-    return false;
+    return null;
   }
 
   const distance = Math.hypot(toX - fromX, toZ - fromZ);
   const steps = Math.max(1, Math.ceil(distance / maxStep));
   // A pathological frame delta should stop safely rather than skip collision samples.
-  if (steps > 512) return false;
+  if (steps > 512) return { x: fromX, z: fromZ, clear: false };
 
+  let safeX = fromX;
+  let safeZ = fromZ;
   for (let step = 1; step <= steps; step++) {
     const amount = step / steps;
-    const x = fromX + (toX - fromX) * amount;
-    const z = fromZ + (toZ - fromZ) * amount;
-    if (isDowntownBuildingCollision(x, z, radius, colliders)) return false;
+    const sampleX = fromX + (toX - fromX) * amount;
+    const sampleZ = fromZ + (toZ - fromZ) * amount;
+    if (isDowntownBuildingCollision(sampleX, sampleZ, radius, colliders)) {
+      return { x: safeX, z: safeZ, clear: false };
+    }
+    safeX = sampleX;
+    safeZ = sampleZ;
   }
-  return true;
+  return { x: toX, z: toZ, clear: true };
 }
 
 function resolveBuildingCollisionMovement(position, nextX, nextZ, radius = 0.7, colliders = null) {
@@ -4925,45 +4932,38 @@ function resolveBuildingCollisionMovement(position, nextX, nextZ, radius = 0.7, 
     return { collided: false, axis: null };
   }
 
-  if (isBuildingMovementPathClear(previousX, previousZ, nextX, nextZ, radius, colliders)) {
+  const directPath = traceBuildingMovementPath(previousX, previousZ, nextX, nextZ, radius, colliders);
+  if (directPath?.clear) {
     position.x = nextX;
     position.z = nextZ;
     return { collided: false, axis: null };
   }
 
-  // Preserve the unobstructed part of a diagonal move instead of snapping the player/car backward.
+  // Keep the last safe point, then use the other axis to slide along the obstruction.
   const primaryAxis = Math.abs(deltaX) >= Math.abs(deltaZ) ? 'x' : 'z';
   const primaryTargetX = primaryAxis === 'x' ? nextX : previousX;
   const primaryTargetZ = primaryAxis === 'z' ? nextZ : previousZ;
-  const primaryClear = isBuildingMovementPathClear(
+  const primaryPath = traceBuildingMovementPath(
     previousX, previousZ, primaryTargetX, primaryTargetZ, radius, colliders
   );
+  if (!primaryPath) return { collided: true, axis: null };
 
-  if (primaryClear) {
-    position.x = primaryTargetX;
-    position.z = primaryTargetZ;
-    const secondaryClear = isBuildingMovementPathClear(
-      position.x, position.z, nextX, nextZ, radius, colliders
-    );
-    if (secondaryClear) {
-      position.x = nextX;
-      position.z = nextZ;
-    }
-    return { collided: true, axis: primaryAxis };
-  }
+  position.x = primaryPath.x;
+  position.z = primaryPath.z;
 
   const secondaryAxis = primaryAxis === 'x' ? 'z' : 'x';
-  const secondaryTargetX = secondaryAxis === 'x' ? nextX : previousX;
-  const secondaryTargetZ = secondaryAxis === 'z' ? nextZ : previousZ;
-  if (isBuildingMovementPathClear(
-    previousX, previousZ, secondaryTargetX, secondaryTargetZ, radius, colliders
-  )) {
-    position.x = secondaryTargetX;
-    position.z = secondaryTargetZ;
-    return { collided: true, axis: secondaryAxis };
+  const secondaryDelta = secondaryAxis === 'x' ? deltaX : deltaZ;
+  if (Math.abs(secondaryDelta) > 0.0001) {
+    const secondaryPath = traceBuildingMovementPath(
+      position.x, position.z, nextX, nextZ, radius, colliders
+    );
+    if (secondaryPath) {
+      position.x = secondaryPath.x;
+      position.z = secondaryPath.z;
+    }
   }
 
-  return { collided: true, axis: null };
+  return { collided: true, axis: primaryAxis };
 }
 
 function resolveVehicleBuildingCollision(vehicle, nextX, nextZ, colliders = null, radius = 1.35) {
