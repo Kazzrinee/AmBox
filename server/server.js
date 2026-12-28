@@ -422,8 +422,15 @@ io.on('connection', (socket) => {
     const p = profiles[key];
     p.money = Math.max(0, Math.min(999999999, Number(data.money) || 0)); p.kills = Math.max(0, Math.min(999999999, Number(data.kills) || 0)); p.level = Math.max(1, Math.min(9999, Number(data.level) || 1));
     p.unlockedWeapons = Array.isArray(data.unlockedWeapons) ? data.unlockedWeapons.slice(0, 12).map(String) : (p.unlockedWeapons || ['pistol']);
-    p.unlockedCars = Array.isArray(data.unlockedCars) ? data.unlockedCars.slice(0, 12).map(String) : (p.unlockedCars || ['e30', 'supra', 'hellcat']);
-    p.character = String(data.character || p.character || 'ghost').slice(0, 24); p.carModel = String(data.carModel || p.carModel || 'e30').slice(0, 24);
+    p.unlockedCars = Array.isArray(data.unlockedCars)
+      ? [...new Set(data.unlockedCars.filter(id => typeof id === 'string' && VALID_CAR_MODEL_IDS.has(id)))].slice(0, 12)
+      : (Array.isArray(p.unlockedCars) ? p.unlockedCars.filter(id => VALID_CAR_MODEL_IDS.has(id)) : ['e30', 'supra', 'hellcat']);
+    const requestedCharacter = String(data.character || '');
+    const requestedCarModel = String(data.carModel || '');
+    p.character = VALID_CHARACTER_IDS.has(requestedCharacter)
+      ? requestedCharacter : (VALID_CHARACTER_IDS.has(p.character) ? p.character : 'ghost');
+    p.carModel = VALID_CAR_MODEL_IDS.has(requestedCarModel)
+      ? requestedCarModel : (VALID_CAR_MODEL_IDS.has(p.carModel) ? p.carModel : 'e30');
     p.speedMultiplier = Math.max(0.5, Math.min(3, Number(data.speedMultiplier) || 1)); p.maxHp = Math.max(1, Math.min(500, Number(data.maxHp) || 100)); p.updatedAt = Date.now();
     saveProfiles(); socket.emit('profileSaved', publicProfile(p));
   });
