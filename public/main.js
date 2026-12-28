@@ -976,8 +976,60 @@ function playSynth(type) {
   } catch {}
 }
 
+// ================= PROCEDURAL SURFACE MATERIALS =================
+// Small deterministic tileable grayscale maps are shared by the material library.
+// They add subtle micro-surface variation without allocating per-object textures.
+function createProceduralSurfaceTexture(seed, size = 64) {
+  const data = new Uint8Array(size * size * 4);
+  const tau = Math.PI * 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const broad = Math.sin(tau * (u * 3 + v * 2) + seed * 1.7) * 10;
+      const fine = Math.sin(tau * (u * 11 - v * 7) + seed * 2.3) * 5;
+      const grain = Math.sin(tau * (u * 23 + v * 19) + seed * 3.1) * 3;
+      const value = Math.max(0, Math.min(255, Math.round(128 + broad + fine + grain)));
+      const index = (y * size + x) * 4;
+      data[index] = value;
+      data[index + 1] = value;
+      data[index + 2] = value;
+      data[index + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.repeat.set(6, 6);
+  texture.anisotropy = 2;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createProceduralSurfaceMaterial({ color, roughness, metalness = 0, seed, bumpScale = 0.018, physical = false }) {
+  const texture = createProceduralSurfaceTexture(seed);
+  const Material = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+  return new Material({
+    color,
+    roughness,
+    metalness,
+    roughnessMap: texture,
+    bumpMap: texture,
+    bumpScale,
+    ...(physical ? { clearcoat: 0.62, clearcoatRoughness: 0.2 } : {})
+  });
+}
+
 // ================= SHARED MATERIALS =================
 const shared = {
+  asphalt: createProceduralSurfaceMaterial({ color: 0x2b2e35, roughness: 0.92, metalness: 0.025, seed: 3, bumpScale: 0.012 }),
+  concrete: createProceduralSurfaceMaterial({ color: 0x777b80, roughness: 0.88, metalness: 0.015, seed: 7, bumpScale: 0.022 }),
+  paintedMetal: createProceduralSurfaceMaterial({ color: 0x536171, roughness: 0.42, metalness: 0.62, seed: 11, bumpScale: 0.008 }),
+  foliage: createProceduralSurfaceMaterial({ color: 0x2f7d32, roughness: 0.9, metalness: 0, seed: 17, bumpScale: 0.012 }),
+  wetAsphalt: createProceduralSurfaceMaterial({ color: 0x303b48, roughness: 0.2, metalness: 0.34, seed: 23, bumpScale: 0.006, physical: true }),
   skin: new THREE.MeshStandardMaterial({ color: 0xffcc99, roughness: 0.75, metalness: 0.05 }),
   pants: new THREE.MeshStandardMaterial({ color: 0x232733, roughness: 0.85 }),
   shoe: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.9 }),
@@ -1620,9 +1672,10 @@ function buildWorld() {
 
   // Tanah dasar
   const groundColor = mapId === 'downtown' ? 0x262932 : (mapId === 'railway' ? 0x6b7c6a : 0x4b9b43);
+  shared.concrete.color.setHex(groundColor);
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(1000, 1000, 1, 1),
-    new THREE.MeshStandardMaterial({ color: groundColor, roughness: 0.95, metalness: 0.02 })
+    shared.concrete
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -1669,7 +1722,9 @@ function buildClouds() {
 }
 
 function addRoadStrip(x, z, w, d, color = 0x2b2e35) {
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.86 });
+  const mat = color === 0x2b2e35
+    ? shared.asphalt
+    : new THREE.MeshStandardMaterial({ color, roughness: 0.86 });
   const r = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), mat);
   r.position.set(x, 0.07, z);
   r.receiveShadow = true;
@@ -1689,7 +1744,7 @@ function addInstancedHillsideTrees(count) {
   const trunkGeometry = new THREE.CylinderGeometry(0.22, 0.34, 3, 6);
   const leafGeometry = new THREE.SphereGeometry(1.9, 7, 6);
   const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x5b3a1e, roughness: 0.9 });
-  const leafMaterial = new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.85 });
+  const leafMaterial = shared.foliage;
   const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, count);
   const leaves = new THREE.InstancedMesh(leafGeometry, leafMaterial, count);
   const transform = new THREE.Object3D();
@@ -2509,6 +2564,20 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         contextLost: rendererContextLost,
         loopRunning: gameLoopRunning,
         frameScheduled: animationFrameId !== 0
+      };
+    },
+    testProceduralSurfaceLibrary() {
+      const keys = ['asphalt', 'concrete', 'paintedMetal', 'foliage', 'wetAsphalt'];
+      const materials = keys.map(key => shared[key]);
+      const textures = materials.map(material => material.roughnessMap);
+      return {
+        keys,
+        shared: materials.every(material => Object.values(shared).includes(material)),
+        textureBacked: materials.every(material => material.roughnessMap && material.bumpMap === material.roughnessMap),
+        textureSizes: textures.map(texture => [texture.image.width, texture.image.height]),
+        repeatWrapping: textures.every(texture => texture.wrapS === THREE.RepeatWrapping && texture.wrapT === THREE.RepeatWrapping),
+        wetPhysical: shared.wetAsphalt.isMeshPhysicalMaterial === true,
+        glassTransparent: shared.glass.transparent === true
       };
     },
     beginPedestrianWalk() {
