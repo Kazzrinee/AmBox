@@ -908,6 +908,7 @@ const STORAGE_KEYS = {
 };
 
 let currentUser = null;
+let pendingAccountOperation = null;
 let friendsList = [];
 const ROOM_CHAT_MUTES_KEY = 'ambox_room_chat_mutes_v1';
 let mutedRoomChatCodes = new Set();
@@ -1011,8 +1012,15 @@ function saveAccounts(obj) {
   localStorage.setItem(STORAGE_KEYS.ACCOUNTS, JSON.stringify(obj));
 }
 function saveCurrentUser() {
-  if (currentUser) localStorage.setItem(STORAGE_KEYS.CURRENT, JSON.stringify(currentUser));
-  else localStorage.removeItem(STORAGE_KEYS.CURRENT);
+  if (currentUser) {
+    const { password, ...safeUser } = currentUser;
+    // Keep an unmigrated legacy password only in its existing storage slot until
+    // the server accepts the one-time migration; never rewrite it from this helper.
+    if (password && !safeUser.sessionToken) return;
+    localStorage.setItem(STORAGE_KEYS.CURRENT, JSON.stringify(safeUser));
+  } else {
+    localStorage.removeItem(STORAGE_KEYS.CURRENT);
+  }
 }
 function loadCurrentUser() {
   try {
@@ -1027,6 +1035,39 @@ function loadFriendsStorage() {
 function saveFriendsStorage() {
   localStorage.setItem(STORAGE_KEYS.FRIENDS, JSON.stringify(friendsList));
 }
+
+function clearLegacyAccountPassword(username) {
+  const key = String(username || '').toLowerCase();
+  if (!key) return;
+  const accounts = loadAccounts();
+  if (accounts[key] && Object.prototype.hasOwnProperty.call(accounts[key], 'password')) {
+    delete accounts[key].password;
+    saveAccounts(accounts);
+  }
+}
+function acceptServerProfile(profile) {
+  if (!profile || typeof profile.username !== 'string') return false;
+  const usernameKey = profile.username.toLowerCase();
+  if (pendingAccountOperation && pendingAccountOperation.username !== usernameKey) return false;
+  const sameAccount = currentUser?.username?.toLowerCase() === usernameKey;
+  const sessionToken = profile.sessionToken || (sameAccount ? currentUser.sessionToken : null);
+  if (typeof sessionToken !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(sessionToken)) return false;
+
+  const previous = sameAccount ? currentUser : {};
+  const { password, passwordHash, sessions, ...safeProfile } = profile;
+  currentUser = { ...previous, ...safeProfile, sessionToken };
+  delete currentUser.password;
+  delete currentUser.passwordHash;
+  delete currentUser.sessions;
+  clearLegacyAccountPassword(usernameKey);
+  pendingAccountOperation = null;
+  saveCurrentUser();
+  applyUserToGame();
+  updateAccountUI();
+  subscribeToFriendsPresence();
+  return true;
+}
+
 
 function generateFriendCode(username) {
   let hash = 0;
@@ -1044,57 +1085,79 @@ function generateFriendCode(username) {
   return 'AMB-' + code;
 }
 
-function createAccount(username, password) {
-  const uname = username.trim();
-  if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return { ok: false, msg: 'Username 3–14 karakter; gunakan huruf, angka, atau _' };
-  if (password.length < 3) return { ok: false, msg: 'Password minimal 3 karakter' };
-  const accounts = loadAccounts();
-  if (accounts[uname.toLowerCase()]) return { ok: false, msg: 'Username sudah dipakai' };
-
-  const user = {
-    username: uname,
-    password: btoa(password),
-    code: generateFriendCode(uname),
-    money: 500,
-    kills: 0,
-    level: 1,
-    unlockedWeapons: ['pistol'],
-    unlockedCars: ['e30', 'supra', 'hellcat'],
-    character: selectedCharacter,
-    carModel: selectedCar,
-    speedMultiplier: 1,
-    maxHp: 100
-  };
-  accounts[uname.toLowerCase()] = user;
-  saveAccounts(accounts);
-  currentUser = user;
-  saveCurrentUser();
-  applyUserToGame();
-
-  if (socket && socket.connected) {
-    socket.emit('registerProfile', {
-      username: user.username, password: password, code: user.code
-    });
-  }
-  return { ok: true, msg: 'Akun dibuat! Kode profil: ' + user.code };
+async function waitForAccountConnection() {
+  if (socket?.connected) return true;
+  let activeSocket = socket;
+  if (!activeSocket || !activeSocket.active) activeSocket = await connectSocket();
+  if (activeSocket?.connected) return true;
+  if (!activeSocket) return false;
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = value => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      activeSocket.off('connect', onConnect);
+      activeSocket.off('connect_error', onError);
+      resolve(value);
+    };
+    const onConnect = () => finish(true);
+    const onError = () => finish(false);
+    const timer = setTimeout(() => finish(false), 10000);
+    activeSocket.once('connect', onConnect);
+    activeSocket.once('connect_error', onError);
+    if (activeSocket.connected) finish(true);
+  });
 }
 
-function loginAccount(username, password) {
-  const uname = username.trim().toLowerCase();
-  const accounts = loadAccounts();
-  const user = accounts[uname];
-  if (!user) return { ok: false, msg: 'Akun tidak ditemukan' };
-  if (user.password !== btoa(password)) return { ok: false, msg: 'Password salah' };
-  currentUser = user;
-  saveCurrentUser();
-  applyUserToGame();
+function decodeLegacyPassword(encoded) {
+  if (typeof encoded !== 'string' || !encoded) return null;
+  try { return atob(encoded); } catch { return null; }
+}
 
-  if (socket && socket.connected) {
-    socket.emit('authenticateProfile', {
-      username: user.username, password: password, code: user.code
-    });
+async function createAccount(username, password) {
+  const uname = String(username || '').trim();
+  const pass = String(password || '');
+  if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) {
+    return { ok: false, msg: 'Username 3–14 karakter; gunakan huruf, angka, atau _' };
   }
-  return { ok: true, msg: 'Login berhasil sebagai ' + user.username };
+  if (pass.length < 3 || pass.length > 128) return { ok: false, msg: 'Password harus 3–128 karakter' };
+  if (pendingAccountOperation) return { ok: false, msg: 'Permintaan akun sebelumnya masih diproses' };
+  if (!await waitForAccountConnection()) {
+    return { ok: false, msg: 'Server akun belum terhubung. Periksa koneksi lalu coba lagi.' };
+  }
+  pendingAccountOperation = { type: 'register', username: uname.toLowerCase() };
+  socket.emit('registerProfile', { username: uname, password: pass });
+  return { ok: true, msg: 'Mengirim pendaftaran ke server...' };
+}
+
+async function loginAccount(username, password) {
+  const rawUsername = String(username || '').trim();
+  const uname = rawUsername.toLowerCase();
+  const pass = String(password || '');
+  if (!/^[a-zA-Z0-9_]{3,14}$/.test(rawUsername) || pass.length < 3 || pass.length > 128) {
+    return { ok: false, msg: 'Username atau password tidak valid' };
+  }
+  if (pendingAccountOperation) return { ok: false, msg: 'Permintaan akun sebelumnya masih diproses' };
+  if (!await waitForAccountConnection()) {
+    return { ok: false, msg: 'Server akun belum terhubung. Periksa koneksi lalu coba lagi.' };
+  }
+
+  const legacyAccount = loadAccounts()[uname];
+  let eventName = 'loginProfile';
+  let legacyCode;
+  if (typeof legacyAccount?.password === 'string') {
+    let encoded = null;
+    try { encoded = btoa(pass); } catch {}
+    if (encoded && encoded === legacyAccount.password) {
+      // One-time migration for accounts created by older offline-capable builds.
+      eventName = 'authenticateProfile';
+      legacyCode = legacyAccount.code;
+    }
+  }
+  pendingAccountOperation = { type: 'login', username: uname };
+  socket.emit(eventName, { username: rawUsername, password: pass, code: legacyCode });
+  return { ok: true, msg: 'Memverifikasi akun ke server...' };
 }
 
 function saveUserProgress() {
@@ -1109,11 +1172,16 @@ function saveUserProgress() {
   currentUser.maxHp = maxHp;
 
   const accounts = loadAccounts();
-  accounts[currentUser.username.toLowerCase()] = currentUser;
+  const key = currentUser.username.toLowerCase();
+  const legacyPassword = currentUser.password || accounts[key]?.password;
+  const { password, sessionToken, ...cachedProfile } = currentUser;
+  accounts[key] = cachedProfile;
+  if (!sessionToken && legacyPassword) accounts[key].password = legacyPassword;
+  else delete accounts[key].password;
   saveAccounts(accounts);
   saveCurrentUser();
 
-  if (socket && socket.connected) {
+  if (socket && socket.connected && currentUser.sessionToken) {
     socket.emit('saveProfile', {
       username: currentUser.username,
       code: currentUser.code,
@@ -3102,6 +3170,21 @@ function updateDowntownPedestrians(dt) {
 // Test-only controls are exposed only when the explicit browser-test query is present.
 if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
   window.__AMBOX_TEST__ = {
+    testCurrentUserStorageSanitization() {
+      const previousUser = currentUser;
+      const previousStorage = localStorage.getItem(STORAGE_KEYS.CURRENT);
+      const testToken = 'A'.repeat(43);
+      currentUser = { username: 'StorageTest', password: 'plain-secret', sessionToken: testToken };
+      saveCurrentUser();
+      const stored = JSON.parse(localStorage.getItem(STORAGE_KEYS.CURRENT) || 'null');
+      currentUser = previousUser;
+      if (previousStorage === null) localStorage.removeItem(STORAGE_KEYS.CURRENT);
+      else localStorage.setItem(STORAGE_KEYS.CURRENT, previousStorage);
+      return {
+        passwordStored: !!stored && Object.prototype.hasOwnProperty.call(stored, 'password'),
+        tokenStored: stored?.sessionToken === testToken
+      };
+    },
     getRoomChatUiState() {
       return {
         toggleVisible: !!$('room-chat-toggle-wrap') && !$('room-chat-toggle-wrap').classList.contains('hidden'),
@@ -7832,7 +7915,8 @@ function getReconnectRoomCode(gameStartedState, gameMode, roomInfo) {
 async function connectSocket() {
   const statusEl = $('menu-status');
   if (socket && socket.connected) return socket;
-  if (socketConnecting) return null;
+  if (socket && socket.active) return socket;
+  if (socketConnecting) return socket;
   socketConnecting = true;
 
   try {
@@ -7847,7 +7931,7 @@ async function connectSocket() {
       transports: ['websocket', 'polling'],
       query: {
         name: currentUser ? currentUser.username : guestName,
-        code: currentUser ? currentUser.code : '',
+        code: '',
         character: selectedCharacter,
         carModel: selectedCar
       }
@@ -7860,15 +7944,19 @@ async function connectSocket() {
         statusEl.textContent = '✅ Terhubung ke server online';
         setTimeout(() => statusEl.textContent = '', 1800);
       }
-      if (currentUser?.username && currentUser?.password) {
-        try {
+      if (currentUser?.username && currentUser?.sessionToken) {
+        socket.emit('resumeProfile', {
+          username: currentUser.username,
+          sessionToken: currentUser.sessionToken
+        });
+      } else if (currentUser?.username && currentUser?.password) {
+        const legacyPassword = decodeLegacyPassword(currentUser.password);
+        if (legacyPassword) {
           socket.emit('authenticateProfile', {
             username: currentUser.username,
-            password: atob(currentUser.password),
+            password: legacyPassword,
             code: currentUser.code
           });
-        } catch (error) {
-          console.warn('Sesi lokal tidak dapat dipulihkan:', error);
         }
       }
       socket.emit('setCharacter', { character: selectedCharacter });
@@ -8001,7 +8089,10 @@ async function connectSocket() {
     });
 
     socket.on('joinError', msg => showToast('❌ ' + msg, 3500));
-    socket.on('profileError', msg => showToast('❌ ' + msg, 3000));
+    socket.on('profileError', msg => {
+      pendingAccountOperation = null;
+      showToast('❌ ' + String(msg || 'Profil tidak dapat diproses'), 3000);
+    });
     socket.on('roomLeft', () => {
       currentRoomInfo = null;
       setRoomChatAvailability(false);
@@ -8022,20 +8113,14 @@ async function connectSocket() {
       showToast(String(message || 'Pesan tidak dapat dikirim'), 3200);
     });
     socket.on('profileLoaded', prof => {
-      currentUser = { ...prof, password: currentUser?.password || btoa(prof.password || '') };
-      saveCurrentUser();
-      applyUserToGame();
-      updateAccountUI();
-      subscribeToFriendsPresence();
+      if (!acceptServerProfile(prof)) {
+        showToast('Sesi profil tidak dapat dipulihkan. Silakan login kembali.', 3500);
+        return;
+      }
       showToast('Profil dimuat: ' + prof.username);
     });
     socket.on('profileSaved', prof => {
-      if (!prof?.username) return;
-      currentUser = { ...prof, password: currentUser?.password || btoa($('inp-pass')?.value || '') };
-      saveCurrentUser();
-      applyUserToGame();
-      updateAccountUI();
-      subscribeToFriendsPresence();
+      acceptServerProfile(prof);
     });
 
     socket.on('init', ({ id, players }) => {
@@ -9017,26 +9102,34 @@ function setupUI() {
   });
 
   // Profile buttons
-  $('btn-register')?.addEventListener('click', () => {
-    const u = $('inp-user').value;
-    const p = $('inp-pass').value;
-    const res = createAccount(u, p);
-    showToast(res.msg);
-    updateAccountUI();
+  $('btn-register')?.addEventListener('click', async () => {
+    const button = $('btn-register');
+    if (button) button.disabled = true;
+    try {
+      const res = await createAccount($('inp-user')?.value, $('inp-pass')?.value);
+      showToast(res.msg);
+    } finally {
+      if (button) button.disabled = false;
+    }
   });
 
-  $('btn-login')?.addEventListener('click', () => {
-    const u = $('inp-user').value;
-    const p = $('inp-pass').value;
-    const res = loginAccount(u, p);
-    showToast(res.msg);
-    updateAccountUI();
+  $('btn-login')?.addEventListener('click', async () => {
+    const button = $('btn-login');
+    if (button) button.disabled = true;
+    try {
+      const res = await loginAccount($('inp-user')?.value, $('inp-pass')?.value);
+      showToast(res.msg);
+    } finally {
+      if (button) button.disabled = false;
+    }
   });
 
   $('btn-logout')?.addEventListener('click', () => {
-    saveUserProgress();
+    if (socket?.connected && currentUser?.sessionToken) socket.emit('logoutProfile', {});
     currentUser = null;
+    pendingAccountOperation = null;
     saveCurrentUser();
+    applyUserToGame();
     updateAccountUI();
     showToast('Logout berhasil');
   });
