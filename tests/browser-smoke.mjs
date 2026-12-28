@@ -70,6 +70,14 @@ try {
       'longitudinal weight transfer should load front and rear suspension differently');
     assert.ok(vehiclePhysics.leftLoad < vehiclePhysics.rightLoad,
       'cornering should transfer suspension load between left and right wheels');
+    const surfaceHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleSurfaces());
+    assert.deepEqual(surfaceHandling.ids, ['asphalt', 'grass', 'gravel', 'rail', 'concrete']);
+    assert.ok(surfaceHandling.asphaltLaunch > surfaceHandling.grassLaunch,
+      'grass should reduce acceleration compared with asphalt');
+    assert.ok(surfaceHandling.grassCoast < surfaceHandling.asphaltCoast,
+      'grass should increase rolling resistance compared with asphalt');
+    assert.ok(surfaceHandling.railTraction < surfaceHandling.asphaltTraction,
+      'rail crossing should provide less traction than asphalt');
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
