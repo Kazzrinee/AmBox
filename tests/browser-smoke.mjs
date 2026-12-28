@@ -197,6 +197,11 @@ try {
     assert.equal(drivingTrialEntryGate.requiresVehicle, true, 'Downtown driving trial should require a vehicle');
     assert.equal(drivingTrialEntryGate.offlineOnly, true, 'Downtown driving trial rewards should remain local until server validation exists');
     assert.equal(await page.locator('#btn-driving-trial').isVisible(), true, 'driving trial should be available in the in-game quick controls');
+    const drivingTrialRecords = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialRecordStorage());
+    assert.equal(drivingTrialRecords.firstRunSetsRecord, true, 'first driving trial should save an initial best time');
+    assert.equal(drivingTrialRecords.slowerRunKeepsRecord, true, 'slower driving trial should not replace the best time');
+    assert.equal(drivingTrialRecords.fasterRunReplacesRecord, true, 'faster driving trial should replace the best time');
+    assert.equal(drivingTrialRecords.persistsPerMap, true, 'driving trial best time should persist under the active map');
     const drivingTrialWorldReset = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialWorldReset());
     assert.equal(drivingTrialWorldReset.cancelled, true, 'rebuilding the selected world should cancel an active driving trial');
     assert.equal(drivingTrialWorldReset.clearedMarkers, true, 'rebuilding the selected world should dispose old checkpoint markers');
