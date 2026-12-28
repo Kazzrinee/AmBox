@@ -2392,6 +2392,27 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const rightLoad = getVehicleSuspensionTarget({ front: true, side: 1 }, 0, 18);
       return { lowSpeedTraction, highSpeedTraction, highGripTraction, frontLoad, rearLoad, leftLoad, rightLoad };
     },
+    testVehicleDrift() {
+      const step = (car, steer, surface = VEHICLE_SURFACES.asphalt, frames = 60) => {
+        car.steer = steer;
+        for (let i = 0; i < frames; i++) updateVehicleDriftState(car, 1 / 60, surface);
+        return car.lateralVelocity;
+      };
+      const supra = { speed: 24, maxSpeed: 31, grip: 1.08, driftFactor: 0.78, lateralVelocity: 0, steer: 0 };
+      const hellcat = { speed: 24, maxSpeed: 34, grip: 0.88, driftFactor: 1.12, lateralVelocity: 0, steer: 0 };
+      const lowSpeed = { speed: 1, maxSpeed: 30, grip: 1, driftFactor: 1, lateralVelocity: 0, steer: 1 };
+      const supraSlip = step(supra, 1);
+      const hellcatSlip = step(hellcat, 1);
+      const lowSpeedSlip = step(lowSpeed, 1);
+      const recovering = { speed: 24, maxSpeed: 30, grip: 1, driftFactor: 1, lateralVelocity: -4, steer: 0 };
+      const initialRecovery = Math.abs(recovering.lateralVelocity);
+      const recoveredSlip = step(recovering, 0);
+      return {
+        supraSlip, hellcatSlip, lowSpeedSlip,
+        initialRecovery, recoveredSlip,
+        finite: [supraSlip, hellcatSlip, lowSpeedSlip, recoveredSlip].every(Number.isFinite)
+      };
+    },
     testVehicleSurfaces() {
       const asphalt = getVehicleSurfaceAt(0, 0, 'hillside');
       const grass = getVehicleSurfaceAt(40, 40, 'hillside');
@@ -2883,6 +2904,8 @@ function createVehicle(x, z, carType = selectedCar, colorKey = selectedCarColor,
     brake: 34, rotSpeed: 2.3,
     // Higher grip keeps steering response more composed at speed.
     grip: carType === 'supra' ? 1.08 : (carType === 'hellcat' ? 0.88 : 0.98),
+    driftFactor: carType === 'hellcat' ? 1.12 : (carType === 'supra' ? 0.78 : 0.92),
+    lateralVelocity: 0,
     steer: 0, occupied: false
   };
   vehicles.push(v);
@@ -2936,6 +2959,7 @@ function exitVehicle() {
 }
 
 const vehicleForwardScratch = new THREE.Vector3();
+const vehicleRightScratch = new THREE.Vector3();
 const vehicleSeatOffsetScratch = new THREE.Vector3();
 
 const VEHICLE_SURFACES = {
@@ -2978,6 +3002,30 @@ function applyVehicleThrottle(v, throttle, dt, surface = VEHICLE_SURFACES.asphal
   }
   v.speed = clamp(v.speed, -v.maxSpeed * 0.45, v.maxSpeed);
   return v.speed;
+}
+
+function updateVehicleDriftState(v, dt, surface = VEHICLE_SURFACES.asphalt) {
+  const speed = Math.abs(v.speed || 0);
+  const speedRatio = clamp(speed / Math.max(1, v.maxSpeed || 1), 0, 1);
+  const steer = clamp(v.steer || 0, -1, 1);
+  const grip = clamp((v.grip ?? 1) * surface.grip, 0.2, 1.2);
+  const driftFactor = clamp(v.driftFactor ?? 0.9, 0.65, 1.2);
+  const targetLateralVelocity = speed < 2.5
+    ? 0
+    : -steer * speed * 0.18 * driftFactor * (1.2 - grip * 0.38);
+  const maxLateralVelocity = Math.max(1.5, speed * 0.2);
+  const target = clamp(targetLateralVelocity, -maxLateralVelocity, maxLateralVelocity);
+  const response = steer ? 3.2 + grip * 1.8 : 2.6 + grip * 3.2;
+  v.lateralVelocity = THREE.MathUtils.damp(
+    v.lateralVelocity || 0, target, response, Math.min(Math.max(dt, 0), 0.05)
+  );
+  if (speed < 1.2) {
+    v.lateralVelocity = THREE.MathUtils.damp(
+      v.lateralVelocity, 0, 7, Math.min(Math.max(dt, 0), 0.05)
+    );
+  }
+  if (!Number.isFinite(v.lateralVelocity)) v.lateralVelocity = 0;
+  return v.lateralVelocity;
 }
 
 function getVehicleTractionFactor(v, surface = getVehicleSurfaceAt(
@@ -3191,8 +3239,11 @@ function updateVehicle(dt) {
     v.group.rotation.y -= v.steer * v.rotSpeed * dt * dir * Math.min(1, Math.abs(v.speed) / 6) * getVehicleSteeringAuthority(v, surface);
   }
 
+  updateVehicleDriftState(v, dt, surface);
   vehicleForwardScratch.set(0, 0, 1).applyQuaternion(v.group.quaternion);
+  vehicleRightScratch.set(1, 0, 0).applyQuaternion(v.group.quaternion);
   v.group.position.addScaledVector(vehicleForwardScratch, v.speed * dt);
+  v.group.position.addScaledVector(vehicleRightScratch, v.lateralVelocity * dt);
   updateVehicleSurfaceEffects(v, surface, dt);
   // Weight transfer drives four independent spring-damper wheel offsets.
   const speedRatio = clamp(Math.abs(v.speed) / Math.max(1, v.maxSpeed), 0, 1);
