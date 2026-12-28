@@ -162,12 +162,12 @@ try {
   assert.equal(invitePayload.roomCode, world.code, 'friend invites should target the sender current room');
   assert.match(invitePayload.fromCode, /^[A-Z0-9]{6}$/, 'invite should identify the authenticated sender');
 
-  const rateLimitedInvite = expectNoEvent(guest, 'friendInvite');
-  host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
-  assert.equal(await rateLimitedInvite, true, 'friend invites should be rate limited per sender');
   const wrongRoomInvite = expectNoEvent(guest, 'friendInvite');
   host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: 'HILL01' });
   assert.equal(await wrongRoomInvite, true, 'players should only invite friends to their current room');
+  const rateLimitedInvite = expectNoEvent(guest, 'friendInvite');
+  host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
+  assert.equal(await rateLimitedInvite, true, 'friend invites should be rate limited per sender');
 
   const guestJoined = once(guest, 'roomJoined');
   guest.emit('joinWorld', { code: world.code });
