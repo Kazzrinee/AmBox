@@ -602,6 +602,7 @@ let tracers = [];
 let particles = [];
 let casings = [];
 let vehicleSurfaceParticles = [];
+let vehicleSurfaceParticlePool = [];
 let vehicleTireMarks = [];
 let vehicleTireMarkPool = [];
 let vehicleSurfaceParticleGeometry = null;
@@ -2708,6 +2709,40 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         asphaltTraction
       };
     },
+    testVehicleSurfaceParticlePooling() {
+      const previousActive = vehicleSurfaceParticles;
+      const previousPool = vehicleSurfaceParticlePool;
+      vehicleSurfaceParticles = [];
+      vehicleSurfaceParticlePool = [];
+      const testCar = {
+        group: { position: new THREE.Vector3(0, 0, 0), rotation: { y: 0 } }
+      };
+      try {
+        spawnVehicleSurfaceParticle(testCar, 'dust');
+        spawnVehicleSurfaceParticle(testCar, 'spark');
+        const originalMeshes = vehicleSurfaceParticles.map(particle => particle.mesh);
+        const originalVelocities = vehicleSurfaceParticles.map(particle => particle.vel);
+        updateVehicleSurfaceEffectObjects(1);
+        const pooledAfterExpiry = vehicleSurfaceParticlePool.length;
+        spawnVehicleSurfaceParticle(testCar, 'dust');
+        spawnVehicleSurfaceParticle(testCar, 'spark');
+        return {
+          pooledAfterExpiry,
+          reusedMeshes: vehicleSurfaceParticles.filter(particle => originalMeshes.includes(particle.mesh)).length,
+          reusedVelocities: vehicleSurfaceParticles.filter(particle => originalVelocities.includes(particle.vel)).length,
+          activeCount: vehicleSurfaceParticles.length,
+          finite: vehicleSurfaceParticles.every(particle =>
+            Number.isFinite(particle.life) && Number.isFinite(particle.vel.lengthSq())
+          )
+        };
+      } finally {
+        for (const particle of [...vehicleSurfaceParticles, ...vehicleSurfaceParticlePool]) {
+          scene.remove(particle.mesh);
+        }
+        vehicleSurfaceParticles = previousActive;
+        vehicleSurfaceParticlePool = previousPool;
+      }
+    },
     testVehicleTireMarkPooling() {
       const previousActive = vehicleTireMarks;
       const previousPool = vehicleTireMarkPool;
@@ -3371,42 +3406,54 @@ function ensureVehicleSurfaceFxResources() {
   }
 }
 
+function createVehicleSurfaceParticle() {
+  return {
+    mesh: new THREE.Mesh(vehicleSurfaceParticleGeometry, vehicleSurfaceParticleMaterials.dust),
+    vel: new THREE.Vector3(),
+    life: 0,
+    maxLife: 1,
+    baseScale: 0.75,
+    kind: 'dust'
+  };
+}
+
 function spawnVehicleSurfaceParticle(v, kind) {
   const limits = getVehicleSurfaceFxLimits();
-  if (vehicleSurfaceParticles.length >= limits.particles) {
-    const oldest = vehicleSurfaceParticles.shift();
-    scene.remove(oldest.mesh);
-  }
   ensureVehicleSurfaceFxResources();
+
+  let particle;
+  if (vehicleSurfaceParticles.length >= limits.particles) {
+    particle = vehicleSurfaceParticles.shift();
+  } else if (vehicleSurfaceParticlePool.length) {
+    particle = vehicleSurfaceParticlePool.pop();
+    scene.add(particle.mesh);
+  } else {
+    particle = createVehicleSurfaceParticle();
+    scene.add(particle.mesh);
+  }
 
   const yawRot = v.group.rotation.y;
   const side = Math.random() < 0.5 ? -1 : 1;
   const localX = side * 0.58;
   const localZ = -0.92;
-  const mesh = new THREE.Mesh(
-    vehicleSurfaceParticleGeometry,
-    vehicleSurfaceParticleMaterials[kind]
-  );
-  mesh.position.set(
+  particle.mesh.position.set(
     v.group.position.x + localX * Math.cos(yawRot) + localZ * Math.sin(yawRot),
     0.16,
     v.group.position.z - localX * Math.sin(yawRot) + localZ * Math.cos(yawRot)
   );
-  const baseScale = kind === 'spark' ? 0.5 : 0.75;
-  mesh.scale.setScalar(baseScale);
-  scene.add(mesh);
-  vehicleSurfaceParticles.push({
-    mesh,
-    vel: new THREE.Vector3(
-      (Math.random() - 0.5) * (kind === 'spark' ? 2.8 : 1.2),
-      kind === 'spark' ? 1.2 + Math.random() * 1.8 : 0.35 + Math.random() * 0.6,
-      (Math.random() - 0.5) * (kind === 'spark' ? 2.8 : 1.2)
-    ),
-    life: kind === 'spark' ? 0.22 : 0.48,
-    maxLife: kind === 'spark' ? 0.22 : 0.48,
-    baseScale,
-    kind
-  });
+  const spread = kind === 'spark' ? 2.8 : 1.2;
+  particle.baseScale = kind === 'spark' ? 0.5 : 0.75;
+  particle.mesh.material = vehicleSurfaceParticleMaterials[kind];
+  particle.mesh.scale.setScalar(particle.baseScale);
+  particle.vel.set(
+    (Math.random() - 0.5) * spread,
+    kind === 'spark' ? 1.2 + Math.random() * 1.8 : 0.35 + Math.random() * 0.6,
+    (Math.random() - 0.5) * spread
+  );
+  particle.life = kind === 'spark' ? 0.22 : 0.48;
+  particle.maxLife = particle.life;
+  particle.kind = kind;
+  vehicleSurfaceParticles.push(particle);
 }
 
 function createVehicleTireMark() {
@@ -3480,6 +3527,7 @@ function updateVehicleSurfaceEffectObjects(dt) {
     if (particle.life <= 0) {
       scene.remove(particle.mesh);
       vehicleSurfaceParticles.splice(i, 1);
+      vehicleSurfaceParticlePool.push(particle);
     }
   }
   for (let i = vehicleTireMarks.length - 1; i >= 0; i--) {
@@ -3495,8 +3543,9 @@ function updateVehicleSurfaceEffectObjects(dt) {
 }
 
 function clearVehicleSurfaceEffects() {
-  for (const particle of vehicleSurfaceParticles) scene?.remove(particle.mesh);
+  for (const particle of [...vehicleSurfaceParticles, ...vehicleSurfaceParticlePool]) scene?.remove(particle.mesh);
   vehicleSurfaceParticles.length = 0;
+  vehicleSurfaceParticlePool.length = 0;
   for (const mark of [...vehicleTireMarks, ...vehicleTireMarkPool]) {
     scene?.remove(mark.mesh);
     mark.mesh.material.dispose();
