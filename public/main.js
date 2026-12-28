@@ -2709,6 +2709,27 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         asphaltTraction
       };
     },
+    testVehicleSurfaceFxLimitProfiles() {
+      const previousTouch = isTouchDevice;
+      try {
+        isTouchDevice = false;
+        const desktop = getVehicleSurfaceFxLimits();
+        const desktopAgain = getVehicleSurfaceFxLimits();
+        isTouchDevice = true;
+        const touch = getVehicleSurfaceFxLimits();
+        const touchAgain = getVehicleSurfaceFxLimits();
+        return {
+          desktopStable: desktop === desktopAgain,
+          touchStable: touch === touchAgain,
+          profilesDistinct: desktop !== touch,
+          desktop: { ...desktop },
+          touch: { ...touch },
+          frozen: Object.isFrozen(desktop) && Object.isFrozen(touch)
+        };
+      } finally {
+        isTouchDevice = previousTouch;
+      }
+    },
     testVehicleSurfaceParticlePooling() {
       const previousActive = vehicleSurfaceParticles;
       const previousPool = vehicleSurfaceParticlePool;
@@ -3377,10 +3398,13 @@ function getVehicleSuspensionTarget(wheel, longitudinalAcceleration, lateralAcce
   return (wheel.front ? -pitchLoad : pitchLoad) + wheel.side * rollLoad;
 }
 
+const VEHICLE_SURFACE_FX_LIMITS = Object.freeze({
+  desktop: Object.freeze({ particles: 40, tireMarks: 64, interval: 0.11 }),
+  touch: Object.freeze({ particles: 12, tireMarks: 20, interval: 0.22 })
+});
+
 function getVehicleSurfaceFxLimits() {
-  return isTouchDevice
-    ? { particles: 12, tireMarks: 20, interval: 0.22 }
-    : { particles: 40, tireMarks: 64, interval: 0.11 };
+  return isTouchDevice ? VEHICLE_SURFACE_FX_LIMITS.touch : VEHICLE_SURFACE_FX_LIMITS.desktop;
 }
 
 function getVehicleSurfaceFxKind(v, surface) {
