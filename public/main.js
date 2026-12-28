@@ -2417,7 +2417,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       };
     },
     testVehicleSurfaceFX() {
-      const fastCorner = { speed: 22, maxSpeed: 30, grip: 1, steer: 1 };
+      const fastCorner = { speed: 29, maxSpeed: 30, grip: 1, steer: 1 };
       const slowCorner = { speed: 5, maxSpeed: 30, grip: 1, steer: 1 };
       const asphalt = VEHICLE_SURFACES.asphalt;
       return {
