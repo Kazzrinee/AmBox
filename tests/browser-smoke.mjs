@@ -61,6 +61,19 @@ try {
       'steering authority should decrease at high speed for stability');
     assert.ok(steeringHandling.highGrip > steeringHandling.lowGrip,
       'higher tire grip should preserve more steering authority');
+    const trafficCollision = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleTrafficCollision());
+    assert.equal(trafficCollision.collided, true, 'player vehicle should detect a Downtown traffic collision');
+    assert.ok(trafficCollision.distance >= 2.59,
+      'collision response should separate overlapping vehicle centers');
+    assert.ok(trafficCollision.speedAfterImpact < trafficCollision.initialSpeed,
+      'impact should reduce player vehicle speed');
+    assert.ok(trafficCollision.cooldownAfterImpact > 0,
+      'collision response should activate a short cooldown');
+    assert.equal(trafficCollision.repeatCollision, false,
+      'separated vehicles should not register a duplicate collision on the next update');
+    assert.equal(trafficCollision.speedAfterCooldownGuard, trafficCollision.speedAfterImpact,
+      'cooldown should prevent repeated impact speed loss');
+    assert.equal(trafficCollision.finite, true, 'collision response should keep finite physics state');
     const driftHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleDrift());
     assert.ok(driftHandling.peak.hellcat > driftHandling.peak.e30,
       'Hellcat should have a more expressive drift response than E30');

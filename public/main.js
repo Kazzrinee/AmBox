@@ -2392,6 +2392,36 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const rightLoad = getVehicleSuspensionTarget({ front: true, side: 1 }, 0, 18);
       return { lowSpeedTraction, highSpeedTraction, highGripTraction, frontLoad, rearLoad, leftLoad, rightLoad };
     },
+    testVehicleTrafficCollision() {
+      const vehicle = {
+        group: { position: { x: 0, z: 0 }, rotation: { y: 0 } },
+        speed: 12,
+        lateralSpeed: 2,
+        collisionCooldown: 0
+      };
+      const traffic = { axis: 'z', x: 0, z: 2, direction: -1, speed: 4 };
+      const initialSpeed = vehicle.speed;
+      const collided = resolveVehicleTrafficCollision(vehicle, traffic, 0.016);
+      const distance = Math.hypot(
+        vehicle.group.position.x - traffic.x,
+        vehicle.group.position.z - traffic.z
+      );
+      const speedAfterImpact = vehicle.speed;
+      const cooldownAfterImpact = vehicle.collisionCooldown;
+      const repeatCollision = resolveVehicleTrafficCollision(vehicle, traffic, 0.016);
+      return {
+        collided,
+        distance,
+        initialSpeed,
+        speedAfterImpact,
+        cooldownAfterImpact,
+        repeatCollision,
+        speedAfterCooldownGuard: vehicle.speed,
+        finite: Number.isFinite(vehicle.group.position.x)
+          && Number.isFinite(vehicle.group.position.z)
+          && Number.isFinite(vehicle.speed)
+      };
+    },
     testVehicleDrift() {
       const makeCar = (carType, grip) => ({
         carType, grip, speed: 31, maxSpeed: 34, steer: 1, lateralSpeed: 0
@@ -2916,7 +2946,7 @@ function createVehicle(x, z, carType = selectedCar, colorKey = selectedCarColor,
     brake: 34, rotSpeed: 2.3,
     // Higher grip keeps steering response more composed at speed.
     grip: carType === 'supra' ? 1.08 : (carType === 'hellcat' ? 0.88 : 0.98),
-    steer: 0, lateralSpeed: 0, occupied: false
+    steer: 0, lateralSpeed: 0, collisionCooldown: 0, occupied: false
   };
   vehicles.push(v);
   return v;
@@ -3220,6 +3250,47 @@ function getVehicleSteeringAuthority(v, surface = getVehicleSurfaceAt(
   return clamp(speedAuthority * (v.grip ?? 1) * getVehicleTractionFactor(v, surface), 0.35, 1.12);
 }
 
+function resolveVehicleTrafficCollision(v, trafficCar, dt) {
+  v.collisionCooldown = Math.max(0, (v.collisionCooldown || 0) - Math.max(0, dt));
+  const dx = v.group.position.x - trafficCar.x;
+  const dz = v.group.position.z - trafficCar.z;
+  const distanceSq = dx * dx + dz * dz;
+  const minDistance = 2.6;
+  if (distanceSq >= minDistance * minDistance) return false;
+
+  const distance = Math.sqrt(Math.max(distanceSq, 0.0001));
+  const nx = distanceSq > 0.0001 ? dx / distance : (trafficCar.axis === 'z' ? 1 : 0);
+  const nz = distanceSq > 0.0001 ? dz / distance : (trafficCar.axis === 'x' ? 1 : 0);
+  const overlap = minDistance - distance;
+  v.group.position.x += nx * (overlap + 0.015);
+  v.group.position.z += nz * (overlap + 0.015);
+
+  if (v.collisionCooldown <= 0) {
+    const yaw = v.group.rotation.y;
+    const playerVx = Math.sin(yaw) * v.speed + Math.cos(yaw) * (v.lateralSpeed || 0);
+    const playerVz = Math.cos(yaw) * v.speed - Math.sin(yaw) * (v.lateralSpeed || 0);
+    const trafficVx = trafficCar.axis === 'x' ? trafficCar.direction * trafficCar.speed : 0;
+    const trafficVz = trafficCar.axis === 'z' ? trafficCar.direction * trafficCar.speed : 0;
+    const closingSpeed = Math.max(0, -((playerVx - trafficVx) * nx + (playerVz - trafficVz) * nz));
+    if (closingSpeed > 0.5) {
+      const impactLoss = clamp(closingSpeed * 0.035, 0.08, 0.65);
+      v.speed *= 1 - impactLoss;
+      v.lateralSpeed = (v.lateralSpeed || 0) * 0.45;
+      v.collisionCooldown = 0.32;
+    }
+  }
+  return true;
+}
+
+function resolveVehicleTrafficCollisions(v, dt) {
+  if (!ambientTraffic?.cars?.length) return 0;
+  let collisions = 0;
+  for (let i = 0; i < ambientTraffic.cars.length; i++) {
+    if (resolveVehicleTrafficCollision(v, ambientTraffic.cars[i], dt)) collisions++;
+  }
+  return collisions;
+}
+
 function updateVehicle(dt) {
   const v = inVehicle;
   let fwd = joyVec.y;
@@ -3251,6 +3322,7 @@ function updateVehicle(dt) {
   vehicleLateralScratch.set(1, 0, 0).applyQuaternion(v.group.quaternion);
   v.group.position.addScaledVector(vehicleForwardScratch, v.speed * dt);
   v.group.position.addScaledVector(vehicleLateralScratch, v.lateralSpeed * dt);
+  resolveVehicleTrafficCollisions(v, dt);
   updateVehicleSurfaceEffects(v, surface, dt);
   // Weight transfer drives four independent spring-damper wheel offsets.
   const speedRatio = clamp(Math.abs(v.speed) / Math.max(1, v.maxSpeed), 0, 1);
