@@ -319,19 +319,20 @@ function validatePlayerMove(player, data, now = Date.now()) {
   if (!['x', 'y', 'z', 'yaw'].every(key => typeof data[key] === 'number' && Number.isFinite(data[key]))) return null;
   if (typeof data.inVehicle !== 'boolean') return null;
   if (data.carModel !== undefined && (typeof data.carModel !== 'string' || !VALID_CAR_MODEL_IDS.has(data.carModel))) return null;
-  if (Math.abs(data.x) > 500 || Math.abs(data.z) > 500 || data.y < -5 || data.y > 100
-    || Math.abs(data.yaw) > Math.PI * 100) return null;
+  if (Math.abs(data.x) > 500 || Math.abs(data.z) > 500 || data.y < -5 || data.y > 100) return null;
 
-  const elapsed = player.lastMoveAt > 0
+  const hasPreviousMove = player.lastMoveAt > 0;
+  const elapsed = hasPreviousMove
     ? Math.min(0.5, Math.max(0, (now - player.lastMoveAt) / 1000))
     : 0;
-  const maxPlanarStep = Math.min(60, 8 + elapsed * 110);
-  const maxVerticalStep = Math.min(15, 3 + elapsed * 30);
+  const maxPlanarStep = hasPreviousMove ? Math.min(60, 8 + elapsed * 110) : 20;
+  const maxVerticalStep = hasPreviousMove ? Math.min(15, 3 + elapsed * 30) : 5;
   if (Math.hypot(data.x - player.x, data.z - player.z) > maxPlanarStep
     || Math.abs(data.y - player.y) > maxVerticalStep) return null;
 
   return {
-    x: data.x, y: data.y, z: data.z, yaw: data.yaw,
+    x: data.x, y: data.y, z: data.z,
+    yaw: Math.atan2(Math.sin(data.yaw), Math.cos(data.yaw)),
     inVehicle: data.inVehicle,
     carModel: data.carModel || player.carModel
   };
