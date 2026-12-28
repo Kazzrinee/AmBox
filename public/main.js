@@ -1046,7 +1046,6 @@ const shared = {
   barrelBand: new THREE.MeshStandardMaterial({ color: 0xe8c547, roughness: 0.5, metalness: 0.3 }),
   crate: new THREE.MeshStandardMaterial({ color: 0x8b6134, roughness: 0.85 }),
   tire: new THREE.MeshStandardMaterial({ color: 0x121212, roughness: 0.9 }),
-  glass: new THREE.MeshStandardMaterial({ color: 0x16202b, roughness: 0.1, metalness: 0.85, transparent: true, opacity: 0.88 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.2, metalness: 0.95 }),
   caliperRed: new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.4, metalness: 0.4 }),
   cyanGlow: new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00b4db, emissiveIntensity: 1.3, roughness: 0.3 }),
