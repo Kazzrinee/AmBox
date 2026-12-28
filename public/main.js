@@ -2000,6 +2000,12 @@ function buildHillsideMap() {
       buildings.push({ x: cx, z: cz, w, d, h, textureIndex });
     }
   }
+  downtownBuildingColliders = buildings.map(building => ({
+    minX: building.x - building.w / 2,
+    maxX: building.x + building.w / 2,
+    minZ: building.z - building.d / 2,
+    maxZ: building.z + building.d / 2
+  }));
   addInstancedBuildingBatches(buildings, textures, { roughness: 0.72, metalness: 0.06 }, true);
   buildMapInteriorLandmark({ mapId: 'hillside', name: 'Hillside Corner Store', x: 20, z: 20, wallColor: 0xe4d8c4, trimColor: 0x76594a, signColor: 0xe66b4f, interiorColor: 0xd4bfa4 });
 
@@ -2088,6 +2094,12 @@ function buildRailwayMap() {
       buildings.push({ x: cx, z: cz, w, d, h, textureIndex });
     }
   }
+  downtownBuildingColliders = buildings.map(building => ({
+    minX: building.x - building.w / 2,
+    maxX: building.x + building.w / 2,
+    minZ: building.z - building.d / 2,
+    maxZ: building.z + building.d / 2
+  }));
   addInstancedBuildingBatches(buildings, textures, { roughness: 0.75, metalness: 0.06 });
   buildMapInteriorLandmark({ mapId: 'railway', name: 'Railway Station Shop', x: 20, z: 20, wallColor: 0x9eabb8, trimColor: 0x3c4a57, signColor: 0xe3b34b, interiorColor: 0xb8a58b });
 
@@ -2824,6 +2836,25 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         ),
         signalControlled: !!downtownTrafficSignal,
         railwayTrafficAvoidsTracks: worldConfig.mapId !== 'railway' || cars.every(car => car.axis === 'x' && Math.abs(Math.abs(car.z) - 3.5) < 0.01)
+      };
+    },
+    testMapBuildingCollision() {
+      const colliders = downtownBuildingColliders;
+      const first = colliders[0];
+      const centerBlocked = !!first && isDowntownBuildingCollision(
+        (first.minX + first.maxX) / 2,
+        (first.minZ + first.maxZ) / 2,
+        0.7
+      );
+      return {
+        mapId: worldConfig.mapId,
+        count: colliders.length,
+        finite: colliders.every(bounds =>
+          [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ].every(Number.isFinite)
+          && bounds.minX < bounds.maxX && bounds.minZ < bounds.maxZ
+        ),
+        centerBlocked,
+        spawnClear: !isDowntownBuildingCollision(0, 0, 0.7)
       };
     },
     testDowntownBuildingCollision() {
