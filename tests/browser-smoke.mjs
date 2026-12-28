@@ -49,6 +49,21 @@ try {
     await page.locator('#btn-solo').click();
     await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
     assert.equal(await page.locator('#menu').evaluate(el => el.classList.contains('hidden')), true);
+    const contextRecovery = await page.evaluate(() => {
+      const canvas = document.querySelector('#game-canvas');
+      const lostEvent = new Event('webglcontextlost', { cancelable: true });
+      canvas.dispatchEvent(lostEvent);
+      const afterLoss = window.__AMBOX_TEST__.getGraphicsLifecycleState();
+      canvas.dispatchEvent(new Event('webglcontextrestored'));
+      const afterRestore = window.__AMBOX_TEST__.getGraphicsLifecycleState();
+      return { prevented: lostEvent.defaultPrevented, afterLoss, afterRestore };
+    });
+    assert.equal(contextRecovery.prevented, true, 'browser should retain the WebGL context for restoration');
+    assert.equal(contextRecovery.afterLoss.contextLost, true, 'lost context should be tracked');
+    assert.equal(contextRecovery.afterLoss.loopRunning, false, 'render loop should pause while the context is lost');
+    assert.equal(contextRecovery.afterLoss.frameScheduled, false, 'pending animation frame should be cancelled');
+    assert.equal(contextRecovery.afterRestore.contextLost, false, 'restored context should clear the lost state');
+    assert.equal(contextRecovery.afterRestore.loopRunning, true, 'gameplay should resume after context restoration');
     assert.equal(await page.evaluate(() => window.__AMBOX_TEST__?.beginPedestrianWalk()), true, 'Downtown pedestrian walk phase should be available');
     const crossingState = await page.evaluate(() => window.__AMBOX_TEST__.getPedestrianState());
     assert.equal(crossingState.phase, 'ped', 'traffic controller should enter the pedestrian walk phase');

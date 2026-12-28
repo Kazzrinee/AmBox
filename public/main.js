@@ -570,6 +570,8 @@ let currentRoomInfo = null;
 let gameStarted = false;
 let gameLoopRunning = false;
 let animationFrameId = 0;
+let rendererContextLost = false;
+let resumeAfterContextRestore = false;
 let pauseOverlay = null;
 
 let worldConfig = {
@@ -2502,6 +2504,13 @@ function updateDowntownPedestrians(dt) {
 // Test-only controls are exposed only when the explicit browser-test query is present.
 if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
   window.__AMBOX_TEST__ = {
+    getGraphicsLifecycleState() {
+      return {
+        contextLost: rendererContextLost,
+        loopRunning: gameLoopRunning,
+        frameScheduled: animationFrameId !== 0
+      };
+    },
     beginPedestrianWalk() {
       if (!downtownTrafficSignal) return false;
       downtownTrafficSignal.phaseIndex = DOWNTOWN_SIGNAL_PHASES.findIndex(
@@ -5531,6 +5540,39 @@ function updateWeatherFX(dt) {
 }
 
 // ================= INIT THREE =================
+function handleRendererContextLost(event) {
+  event.preventDefault();
+  if (rendererContextLost) return;
+
+  rendererContextLost = true;
+  resumeAfterContextRestore = gameLoopRunning;
+  gameLoopRunning = false;
+  if (animationFrameId) cancelAnimationFrame(animationFrameId);
+  animationFrameId = 0;
+  mouseDown = false;
+  touchShoot = false;
+  adsActive = false;
+  if (document.pointerLockElement === renderer?.domElement) {
+    document.exitPointerLock?.();
+  }
+  showToast('Grafis terputus sementara. Menunggu pemulihan perangkat…', 5000);
+}
+
+function handleRendererContextRestored() {
+  if (!rendererContextLost) return;
+  rendererContextLost = false;
+
+  // Reset the clock so the first restored frame does not simulate the lost interval.
+  clock?.start();
+  const shouldResume = resumeAfterContextRestore;
+  resumeAfterContextRestore = false;
+  if (shouldResume && gameStarted) {
+    gameLoopRunning = true;
+    animate();
+    showToast('Grafis berhasil dipulihkan');
+  }
+}
+
 function initThree() {
   rng = mulberry32(Number(worldConfig.seed) || 1337);
 
@@ -5555,6 +5597,10 @@ function initThree() {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.id = 'game-canvas';
   renderer.domElement.setAttribute('aria-hidden', 'true');
+  renderer.domElement.addEventListener('webglcontextlost', handleRendererContextLost, false);
+  renderer.domElement.addEventListener('webglcontextrestored', handleRendererContextRestored, false);
+  rendererContextLost = false;
+  resumeAfterContextRestore = false;
   document.body.appendChild(renderer.domElement);
   initPerformanceOverlay();
 
