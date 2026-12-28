@@ -177,6 +177,12 @@ try {
       'longitudinal weight transfer should load front and rear suspension differently');
     assert.ok(vehiclePhysics.leftLoad < vehiclePhysics.rightLoad,
       'cornering should transfer suspension load between left and right wheels');
+    const dynamicWorldProfile = await page.evaluate(() => window.__AMBOX_TEST__.testDynamicWorldProfile());
+    assert.equal(dynamicWorldProfile.frozen, true, 'dynamic world lighting profiles should be immutable and shared');
+    assert.equal(dynamicWorldProfile.count, 7, 'dynamic world should retain all seven day/night keyframes');
+    assert.equal(dynamicWorldProfile.ordered, true, 'dynamic world keyframes should remain time ordered');
+    assert.equal(dynamicWorldProfile.firstTime, 0);
+    assert.equal(dynamicWorldProfile.lastTime, 24);
     const uiRefreshCadence = await page.evaluate(() => window.__AMBOX_TEST__.testGameUiRefreshCadence());
     assert.deepEqual(uiRefreshCadence, [false, false, true, false, true],
       'HUD and minimap refresh should run at a stable 10 Hz cadence without dropping elapsed time');
