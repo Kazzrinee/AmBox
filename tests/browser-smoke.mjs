@@ -193,6 +193,17 @@ try {
     assert.equal(surfaceFx.slowAsphalt, 'none');
     assert.ok(surfaceFx.limits.particles <= 40 && surfaceFx.limits.tireMarks <= 64,
       'surface visual effects should stay within bounded particle and tire-mark pools');
+    const surfaceFxProfiles = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleSurfaceFxLimitProfiles());
+    assert.equal(surfaceFxProfiles.desktopStable, true,
+      'desktop FX limits should reuse a stable profile object');
+    assert.equal(surfaceFxProfiles.touchStable, true,
+      'touch FX limits should reuse a stable profile object');
+    assert.equal(surfaceFxProfiles.profilesDistinct, true,
+      'desktop and touch FX profiles should remain separate');
+    assert.deepEqual(surfaceFxProfiles.desktop, { particles: 40, tireMarks: 64, interval: 0.11 });
+    assert.deepEqual(surfaceFxProfiles.touch, { particles: 12, tireMarks: 20, interval: 0.22 });
+    assert.equal(surfaceFxProfiles.frozen, true,
+      'shared FX limit profiles should be immutable');
     const surfaceParticlePool = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleSurfaceParticlePooling());
     assert.equal(surfaceParticlePool.pooledAfterExpiry, 2,
       'expired surface particles should move into the reusable pool');
