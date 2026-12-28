@@ -439,6 +439,12 @@ try {
     assert.equal(livingCity.pedestrianFinite, true, mapId + ' pedestrian state should remain finite');
     assert.equal(livingCity.signalControlled, false, mapId + ' should not inherit Downtown-only traffic signals');
     assert.equal(livingCity.railwayTrafficAvoidsTracks, true, mapId + ' traffic should stay off the railway tracks');
+    const mapCollision = await page.evaluate(() => window.__AMBOX_TEST__.testMapBuildingCollision());
+    assert.equal(mapCollision.mapId, mapId);
+    assert.ok(mapCollision.count > 0, mapId + ' should register generated building colliders');
+    assert.equal(mapCollision.finite, true, mapId + ' building collider bounds should be finite');
+    assert.equal(mapCollision.centerBlocked, true, mapId + ' should block movement through a building');
+    assert.equal(mapCollision.spawnClear, true, mapId + ' should keep the starting road clear');
     await page.close();
   }
 
