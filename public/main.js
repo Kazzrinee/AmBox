@@ -1030,6 +1030,10 @@ const shared = {
   paintedMetal: createProceduralSurfaceMaterial({ color: 0x536171, roughness: 0.42, metalness: 0.62, seed: 11, bumpScale: 0.008 }),
   foliage: createProceduralSurfaceMaterial({ color: 0x2f7d32, roughness: 0.9, metalness: 0, seed: 17, bumpScale: 0.012 }),
   wetAsphalt: createProceduralSurfaceMaterial({ color: 0x303b48, roughness: 0.2, metalness: 0.34, seed: 23, bumpScale: 0.006, physical: true }),
+  glass: Object.assign(
+    createProceduralSurfaceMaterial({ color: 0x16202b, roughness: 0.1, metalness: 0.85, seed: 29, bumpScale: 0.002, physical: true }),
+    { transparent: true, opacity: 0.88 }
+  ),
   skin: new THREE.MeshStandardMaterial({ color: 0xffcc99, roughness: 0.75, metalness: 0.05 }),
   pants: new THREE.MeshStandardMaterial({ color: 0x232733, roughness: 0.85 }),
   shoe: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.9 }),
@@ -1887,7 +1891,7 @@ function buildRailwayMap() {
   addRoadLine(5.6, 0, 0.2, 400, 0xffffff);
 
   // Rel kereta melintang
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x333840, metalness: 0.7, roughness: 0.4 });
+  const railMat = shared.paintedMetal;
   const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.9 });
   const sleeperStep = isTouchDevice ? 4 : 2;
   const sleeperCount = Math.floor(400 / sleeperStep) + 1;
@@ -2567,7 +2571,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       };
     },
     testProceduralSurfaceLibrary() {
-      const keys = ['asphalt', 'concrete', 'paintedMetal', 'foliage', 'wetAsphalt'];
+      const keys = ['asphalt', 'concrete', 'paintedMetal', 'foliage', 'wetAsphalt', 'glass'];
       const materials = keys.map(key => shared[key]);
       const textures = materials.map(material => material.roughnessMap);
       return {
