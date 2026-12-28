@@ -3518,7 +3518,7 @@ async function connectSocket() {
     });
 
     socket.on('init', ({ id, players }) => {
-      remotePlayers.forEach(rp => scene.remove(rp.rig.root));
+      remotePlayers.forEach(rp => { disposeRemotePlayerLabel(rp); scene.remove(rp.rig.root); });
       remotePlayers.clear();
       players.forEach(([pid, data]) => {
         if (pid !== socket.id) createRemotePlayer(pid, data);
@@ -3540,7 +3540,7 @@ async function connectSocket() {
 
     socket.on('playerLeave', id => {
       const rp = remotePlayers.get(id);
-      if (rp) { scene.remove(rp.rig.root); remotePlayers.delete(id); }
+      if (rp) { disposeRemotePlayerLabel(rp); scene.remove(rp.rig.root); remotePlayers.delete(id); }
       updateHUD();
     });
 
@@ -3574,6 +3574,7 @@ async function connectSocket() {
       } else {
         const rp = remotePlayers.get(id);
         if (rp) {
+          disposeRemotePlayerLabel(rp);
           ragdollifyRig(rp.rig, new THREE.Vector3(dir?.x || 0, 1, dir?.z || 0), 8);
           remotePlayers.delete(id);
           addKillfeed(`${killerName || 'Player'} ➤ Player`);
@@ -3594,9 +3595,18 @@ async function connectSocket() {
   }
 }
 
+function disposeRemotePlayerLabel(remotePlayer) {
+  const label = remotePlayer?.label;
+  if (!label) return;
+  label.removeFromParent();
+  label.material?.map?.dispose();
+  label.material?.dispose();
+  remotePlayer.label = null;
+}
+
 function createRemotePlayer(id, data) {
   const existing = remotePlayers.get(id);
-  if (existing) scene.remove(existing.rig.root);
+  if (existing) { disposeRemotePlayerLabel(existing); scene.remove(existing.rig.root); }
 
   const rig = createRig({
     character: data.character || 'ghost',
@@ -3624,6 +3634,7 @@ function createRemotePlayer(id, data) {
 
   remotePlayers.set(id, {
     rig,
+    label,
     group: rig.root,
     current: rig.root.position.clone(),
     target: new THREE.Vector3(data.x || 0, data.y || 0, data.z || 0),
