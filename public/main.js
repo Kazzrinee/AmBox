@@ -2938,6 +2938,28 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         (first.minZ + first.maxZ) / 2,
         0.7
       );
+      const midX = first ? (first.minX + first.maxX) / 2 : 0;
+      const midZ = first ? (first.minZ + first.maxZ) / 2 : 0;
+      const approaches = first ? [
+        { startX: first.minX - 3, startZ: midZ, endX: first.maxX + 3, endZ: midZ, axis: 'x', limit: first.minX, direction: 1 },
+        { startX: first.maxX + 3, startZ: midZ, endX: first.minX - 3, endZ: midZ, axis: 'x', limit: first.maxX, direction: -1 },
+        { startX: midX, startZ: first.minZ - 3, endX: midX, endZ: first.maxZ + 3, axis: 'z', limit: first.minZ, direction: 1 },
+        { startX: midX, startZ: first.maxZ + 3, endX: midX, endZ: first.minZ - 3, axis: 'z', limit: first.maxZ, direction: -1 }
+      ] : [];
+      const approach = approaches.find(candidate =>
+        !isDowntownBuildingCollision(candidate.startX, candidate.startZ, 0.7)
+      );
+      const sweptPosition = approach ? { x: approach.startX, z: approach.startZ } : null;
+      const sweptResult = approach
+        ? resolveBuildingCollisionMovement(sweptPosition, approach.endX, approach.endZ, 0.7)
+        : null;
+      const sweptCoordinate = approach && sweptPosition ? sweptPosition[approach.axis] : null;
+      const sweptDidNotPassCollider = !!approach && !!sweptResult?.collided
+        && (approach.direction > 0
+          ? sweptCoordinate <= approach.limit + 0.1
+          : sweptCoordinate >= approach.limit - 0.1);
+      const sweptCameraClear = !!sweptPosition
+        && !isDowntownBuildingCollision(sweptPosition.x, sweptPosition.z, 0.2);
       return {
         mapId: worldConfig.mapId,
         count: colliders.length,
@@ -2946,6 +2968,9 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           && bounds.minX < bounds.maxX && bounds.minZ < bounds.maxZ
         ),
         centerBlocked,
+        sweptStartClear: !!approach,
+        sweptMovementBlocked: sweptDidNotPassCollider,
+        sweptCameraClear,
         spawnClear: !isDowntownBuildingCollision(0, 0, 0.7)
       };
     },
@@ -3269,13 +3294,35 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       vehicle.group.position.z = 0;
       const wall = [{ minX: -1, maxX: 1, minZ: 2, maxZ: 4 }];
       const blocked = resolveVehicleBuildingCollision(vehicle, 0, 3, wall, 0.5);
+      const blockedPosition = { x: vehicle.group.position.x, z: vehicle.group.position.z };
+
+      vehicle.group.position.x = 0;
+      vehicle.group.position.z = 0;
+      const thinWall = [{ minX: -0.5, maxX: 0.5, minZ: 2, maxZ: 2.3 }];
+      const swept = resolveVehicleBuildingCollision(vehicle, 0, 5, thinWall, 0.5);
+      const sweptPosition = { x: vehicle.group.position.x, z: vehicle.group.position.z };
 
       return {
         cornerCollisionDetected: slide.collided,
-        slidesAlongClearAxis: slide.axis === 'x' && slidePosition.x === 3 && slidePosition.z === 0,
-        blockedByWall: blocked.collided && blocked.axis === null,
-        remainsOutsideWall: vehicle.group.position.z === 0,
+        slidesAlongClearAxis: slide.axis === 'x' && slidePosition.x === 3
+          && slidePosition.z > 0 && slidePosition.z < 1.51,
+        blockedByWall: blocked.collided && blocked.axis === 'z',
+        remainsOutsideWall: blocked.collided && blockedPosition.z > 0 && blockedPosition.z < 1.51,
+        sweptWallDetected: swept.collided,
+        vehicleDoesNotTunnel: sweptPosition.z < 1.51,
         finite: Number.isFinite(vehicle.group.position.x) && Number.isFinite(vehicle.group.position.z)
+      };
+    },
+    testPlayerBuildingCollision() {
+      const thinWall = [{ minX: -0.5, maxX: 0.5, minZ: 2, maxZ: 2.3 }];
+      const playerPosition = { x: 0, z: 0 };
+      const movement = resolveBuildingCollisionMovement(playerPosition, 0, 5, 0.7, thinWall);
+      return {
+        collisionDetected: movement.collided,
+        endpointIsClear: !isDowntownBuildingCollision(0, 5, 0.7, thinWall),
+        doesNotTunnel: playerPosition.z < 1.31,
+        cameraRemainsOutside: !isDowntownBuildingCollision(playerPosition.x, playerPosition.z, 0.2, thinWall),
+        finite: Number.isFinite(playerPosition.x) && Number.isFinite(playerPosition.z)
       };
     },
     testVehicleTrafficCollision() {
@@ -4847,36 +4894,81 @@ function resolveVehicleTrafficCollisions(v, dt) {
   return collisions;
 }
 
-function resolveVehicleBuildingCollision(vehicle, nextX, nextZ, colliders = null, radius = 1.35) {
-  const position = vehicle?.group?.position;
-  if (!position || ![position.x, position.z, nextX, nextZ, radius].every(Number.isFinite)) {
+function traceBuildingMovementPath(fromX, fromZ, toX, toZ, radius, colliders = null, maxStep = 0.35) {
+  if (![fromX, fromZ, toX, toZ, radius, maxStep].every(Number.isFinite) || radius < 0 || maxStep <= 0) {
+    return null;
+  }
+
+  const distance = Math.hypot(toX - fromX, toZ - fromZ);
+  const steps = Math.max(1, Math.ceil(distance / maxStep));
+  // A pathological frame delta should stop safely rather than skip collision samples.
+  if (steps > 512) return { x: fromX, z: fromZ, clear: false };
+
+  let safeX = fromX;
+  let safeZ = fromZ;
+  for (let step = 1; step <= steps; step++) {
+    const amount = step / steps;
+    const sampleX = fromX + (toX - fromX) * amount;
+    const sampleZ = fromZ + (toZ - fromZ) * amount;
+    if (isDowntownBuildingCollision(sampleX, sampleZ, radius, colliders)) {
+      return { x: safeX, z: safeZ, clear: false };
+    }
+    safeX = sampleX;
+    safeZ = sampleZ;
+  }
+  return { x: toX, z: toZ, clear: true };
+}
+
+function resolveBuildingCollisionMovement(position, nextX, nextZ, radius = 0.7, colliders = null) {
+  if (!position || ![position.x, position.z, nextX, nextZ, radius].every(Number.isFinite) || radius < 0) {
     return { collided: false, axis: null };
   }
 
   const previousX = position.x;
   const previousZ = position.z;
-  if (!isDowntownBuildingCollision(nextX, nextZ, radius, colliders)) {
+  const deltaX = nextX - previousX;
+  const deltaZ = nextZ - previousZ;
+  if (Math.abs(deltaX) <= 0.0001 && Math.abs(deltaZ) <= 0.0001) {
+    return { collided: false, axis: null };
+  }
+
+  const directPath = traceBuildingMovementPath(previousX, previousZ, nextX, nextZ, radius, colliders);
+  if (directPath?.clear) {
     position.x = nextX;
     position.z = nextZ;
     return { collided: false, axis: null };
   }
 
-  const deltaX = nextX - previousX;
-  const deltaZ = nextZ - previousZ;
-  const canMoveX = Math.abs(deltaX) > 0.0001
-    && !isDowntownBuildingCollision(nextX, previousZ, radius, colliders);
-  const canMoveZ = Math.abs(deltaZ) > 0.0001
-    && !isDowntownBuildingCollision(previousX, nextZ, radius, colliders);
+  // Keep the last safe point, then use the other axis to slide along the obstruction.
+  const primaryAxis = Math.abs(deltaX) >= Math.abs(deltaZ) ? 'x' : 'z';
+  const primaryTargetX = primaryAxis === 'x' ? nextX : previousX;
+  const primaryTargetZ = primaryAxis === 'z' ? nextZ : previousZ;
+  const primaryPath = traceBuildingMovementPath(
+    previousX, previousZ, primaryTargetX, primaryTargetZ, radius, colliders
+  );
+  if (!primaryPath) return { collided: true, axis: null };
 
-  if (canMoveX && (!canMoveZ || Math.abs(deltaX) >= Math.abs(deltaZ))) {
-    position.x = nextX;
-    return { collided: true, axis: 'x' };
+  position.x = primaryPath.x;
+  position.z = primaryPath.z;
+
+  const secondaryAxis = primaryAxis === 'x' ? 'z' : 'x';
+  const secondaryDelta = secondaryAxis === 'x' ? deltaX : deltaZ;
+  if (Math.abs(secondaryDelta) > 0.0001) {
+    const secondaryPath = traceBuildingMovementPath(
+      position.x, position.z, nextX, nextZ, radius, colliders
+    );
+    if (secondaryPath) {
+      position.x = secondaryPath.x;
+      position.z = secondaryPath.z;
+    }
   }
-  if (canMoveZ) {
-    position.z = nextZ;
-    return { collided: true, axis: 'z' };
-  }
-  return { collided: true, axis: null };
+
+  return { collided: true, axis: primaryAxis };
+}
+
+function resolveVehicleBuildingCollision(vehicle, nextX, nextZ, colliders = null, radius = 1.35) {
+  const position = vehicle?.group?.position;
+  return resolveBuildingCollisionMovement(position, nextX, nextZ, radius, colliders);
 }
 
 function updateVehicle(dt) {
@@ -6668,13 +6760,8 @@ function updatePlayer(dt) {
     const fX = -Math.sin(yaw), fZ = -Math.cos(yaw);
     const rX = Math.cos(yaw), rZ = -Math.sin(yaw);
     const nextX = localRig.root.position.x + (fX * nF + rX * nS) * spd;
-    if (!isDowntownBuildingCollision(nextX, localRig.root.position.z)) {
-      localRig.root.position.x = nextX;
-    }
     const nextZ = localRig.root.position.z + (fZ * nF + rZ * nS) * spd;
-    if (!isDowntownBuildingCollision(localRig.root.position.x, nextZ)) {
-      localRig.root.position.z = nextZ;
-    }
+    resolveBuildingCollisionMovement(localRig.root.position, nextX, nextZ, 0.7);
     playerBob += dt * (sprint ? 12 : 9) * mag;
   } else {
     playerBob *= Math.pow(0.85, dt * 60);

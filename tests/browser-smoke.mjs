@@ -158,13 +158,28 @@ try {
     assert.equal(vehicleBuilding.cornerCollisionDetected, true,
       'vehicle should detect building collision on a diagonal approach');
     assert.equal(vehicleBuilding.slidesAlongClearAxis, true,
-      'vehicle should slide along an unobstructed axis beside a building');
+      'vehicle should advance to the wall and slide safely along its open side');
     assert.equal(vehicleBuilding.blockedByWall, true,
       'vehicle should stop when a wall blocks its full movement');
     assert.equal(vehicleBuilding.remainsOutsideWall, true,
       'vehicle should not cross a building wall');
     assert.equal(vehicleBuilding.finite, true,
       'vehicle building collision should keep finite coordinates');
+    assert.equal(vehicleBuilding.sweptWallDetected, true,
+      'fast vehicle movement should detect a thin wall between frames');
+    assert.equal(vehicleBuilding.vehicleDoesNotTunnel, true,
+      'vehicle should remain outside a thin building wall at high speed');
+    const playerBuilding = await page.evaluate(() => window.__AMBOX_TEST__.testPlayerBuildingCollision());
+    assert.equal(playerBuilding.collisionDetected, true,
+      'player movement should detect a thin wall between frames');
+    assert.equal(playerBuilding.endpointIsClear, true,
+      'swept collision regression should cover a clear endpoint beyond the wall');
+    assert.equal(playerBuilding.doesNotTunnel, true,
+      'player and first-person camera should not tunnel through a thin building wall');
+    assert.equal(playerBuilding.cameraRemainsOutside, true,
+      'first-person camera position should remain outside the building collider');
+    assert.equal(playerBuilding.finite, true,
+      'player swept collision should keep finite coordinates');
     const vehicleExit = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleExitSafety());
     assert.equal(vehicleExit.fallbackFound, true,
       'vehicle exit should find another side when the preferred side is blocked');
@@ -476,6 +491,9 @@ try {
     assert.equal(mapCollision.finite, true, mapId + ' building collider bounds should be finite');
     assert.equal(mapCollision.centerBlocked, true, mapId + ' should block movement through a building');
     assert.equal(mapCollision.spawnClear, true, mapId + ' should keep the starting road clear');
+    assert.equal(mapCollision.sweptStartClear, true, mapId + ' should expose a safe approach to test a building collider');
+    assert.equal(mapCollision.sweptMovementBlocked, true, mapId + ' swept movement should stop at a real building collider');
+    assert.equal(mapCollision.sweptCameraClear, true, mapId + ' stopped first-person camera position should remain outside the collider');
     const ambientEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
     assert.equal(ambientEvent.built, true, mapId + ' should build its ambient event');
     assert.equal(ambientEvent.mapId, mapId);
