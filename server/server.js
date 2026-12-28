@@ -497,6 +497,13 @@ io.on('connection', (socket) => {
     if (!worlds[c]) {
       return socket.emit('joinError', 'Server dengan kode ' + c + ' tidak ditemukan');
     }
+    const player = players.get(socket.id);
+    const room = worlds[c];
+    const alreadyInRoom = player?.roomCode === c;
+    const capacity = Math.min(32, Math.max(2, Number(room.maxPlayers) || 16));
+    if (!alreadyInRoom && getRoomPlayerCount(c) >= capacity) {
+      return socket.emit('joinError', 'Server penuh');
+    }
     moveSocketToRoom(socket, c);
   });
 
