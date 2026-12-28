@@ -161,13 +161,22 @@ try {
     'session token must not become a public or persisted profile field');
 
   const sessionClient = await connect(url); sockets.push(sessionClient);
-  const deniedBeforeResume = once(sessionClient, 'profileError');
+  const deniedBeforeLogin = once(sessionClient, 'profileError');
   sessionClient.emit('saveProfile', { username: 'sessiontest', money: 1 });
-  assert.match(await deniedBeforeResume, /Sesi akun tidak valid/,
-    'profile saves must be denied before a session is resumed');
+  assert.match(await deniedBeforeLogin, /Sesi akun tidak valid/,
+    'profile saves should be denied before a new socket authenticates');
 
-  const resumedProfileEvent = once(sessionClient, 'profileLoaded');
-  sessionClient.emit('resumeProfile', {
+  const freshLoginEvent = once(sessionClient, 'profileLoaded');
+  sessionClient.emit('loginProfile', { username: 'sessiontest', password: 'session-test-password' });
+  const freshSession = await freshLoginEvent;
+  assert.match(freshSession.sessionToken, /^[A-Za-z0-9_-]{43}$/,
+    'a separate device login should receive its own session token');
+  assert.notEqual(freshSession.sessionToken, sessionProfile.sessionToken,
+    'independent logins should not share the same bearer token');
+
+  const resumeClient = await connect(url); sockets.push(resumeClient);
+  const resumedProfileEvent = once(resumeClient, 'profileLoaded');
+  resumeClient.emit('resumeProfile', {
     username: 'sessiontest',
     sessionToken: sessionProfile.sessionToken
   });
@@ -177,10 +186,12 @@ try {
   assert.equal(resumedProfile.sessionToken, sessionProfile.sessionToken,
     'session resume should return the existing token so the client can keep its session');
 
-  const resumedSave = once(sessionClient, 'profileSaved');
-  sessionClient.emit('saveProfile', { username: 'sessiontest', money: 777, kills: 2, level: 3 });
+  const resumedSave = once(resumeClient, 'profileSaved');
+  resumeClient.emit('saveProfile', { username: 'sessiontest', money: 777, kills: 2, level: 3 });
   assert.equal((await resumedSave).money, 777,
     'a resumed session should be allowed to persist its own profile');
+  resumeClient.disconnect();
+  sockets.splice(sockets.indexOf(resumeClient), 1);
 
   const logoutCompleted = once(sessionClient, 'logoutComplete');
   sessionClient.emit('logoutProfile', {});
@@ -188,7 +199,7 @@ try {
   const revokedSession = once(sessionClient, 'profileError');
   sessionClient.emit('resumeProfile', {
     username: 'sessiontest',
-    sessionToken: sessionProfile.sessionToken
+    sessionToken: freshSession.sessionToken
   });
   assert.match(await revokedSession, /Sesi berakhir atau tidak valid/,
     'a logged-out token must not restore the account');
