@@ -909,6 +909,96 @@ const STORAGE_KEYS = {
 
 let currentUser = null;
 let friendsList = [];
+const ROOM_CHAT_MUTES_KEY = 'ambox_room_chat_mutes_v1';
+let mutedRoomChatCodes = new Set();
+let pendingRoomChatText = null;
+
+function loadRoomChatMutes() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ROOM_CHAT_MUTES_KEY) || '[]');
+    mutedRoomChatCodes = new Set(Array.isArray(saved)
+      ? saved.filter(code => typeof code === 'string' && /^[A-Z0-9-]{4,12}$/.test(code)).slice(0, 100)
+      : []);
+  } catch { mutedRoomChatCodes = new Set(); }
+}
+function saveRoomChatMutes() {
+  localStorage.setItem(ROOM_CHAT_MUTES_KEY, JSON.stringify([...mutedRoomChatCodes]));
+}
+function setRoomChatAvailability(available) {
+  const toggle = $('btn-room-chat');
+  const panel = $('room-chat-panel');
+  const wrap = $('room-chat-toggle-wrap');
+  const enabled = !!available && mode === 'online' && !!currentRoomInfo && !!socket?.connected;
+  wrap?.classList.toggle('hidden', !enabled);
+  if (!enabled) {
+    panel?.classList.add('hidden');
+    toggle?.setAttribute('aria-expanded', 'false');
+    pendingRoomChatText = null;
+    const send = $('room-chat-send');
+    if (send) send.disabled = false;
+  }
+  return enabled;
+}
+function appendRoomChatMessage(message) {
+  const log = $('room-chat-log');
+  if (!log || !message || typeof message.text !== 'string') return false;
+  const senderCode = typeof message.senderCode === 'string' ? message.senderCode : '';
+  if (senderCode && mutedRoomChatCodes.has(senderCode)) return false;
+
+  const row = document.createElement('article');
+  row.className = 'room-chat-message';
+  row.dataset.senderCode = senderCode;
+  const meta = document.createElement('div');
+  meta.className = 'room-chat-meta';
+  const name = document.createElement('strong');
+  name.textContent = String(message.senderName || 'Player').slice(0, 16);
+  const time = document.createElement('time');
+  const timestamp = Number(message.createdAt);
+  time.textContent = new Date(Number.isFinite(timestamp) ? timestamp : Date.now())
+    .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  meta.append(name, time);
+  const body = document.createElement('p');
+  body.textContent = message.text;
+  row.append(meta, body);
+
+  if (senderCode && senderCode !== currentUser?.code) {
+    const mute = document.createElement('button');
+    mute.type = 'button';
+    mute.className = 'room-chat-mute';
+    mute.textContent = 'Senyapkan';
+    mute.addEventListener('click', () => {
+      mutedRoomChatCodes.add(senderCode);
+      saveRoomChatMutes();
+      log.querySelectorAll('.room-chat-message').forEach(item => {
+        if (item.dataset.senderCode === senderCode) item.remove();
+      });
+    });
+    row.appendChild(mute);
+  }
+
+  log.appendChild(row);
+  while (log.children.length > 40) log.firstElementChild.remove();
+  log.scrollTop = log.scrollHeight;
+  return true;
+}
+function renderRoomChatHistory(messages) {
+  const log = $('room-chat-log');
+  if (!log) return 0;
+  log.replaceChildren();
+  if (!Array.isArray(messages)) return 0;
+  let rendered = 0;
+  messages.slice(-30).forEach(message => {
+    if (appendRoomChatMessage(message)) rendered += 1;
+  });
+  return rendered;
+}
+function subscribeToFriendsPresence() {
+  if (!socket?.connected || !currentUser?.username) return;
+  friendsList.forEach(friend => {
+    socket.emit('lookupFriend', { code: friend.code });
+    socket.emit('watchFriend', { code: friend.code });
+  });
+}
 
 function loadAccounts() {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.ACCOUNTS) || '{}'); }
@@ -3009,6 +3099,16 @@ function updateDowntownPedestrians(dt) {
 // Test-only controls are exposed only when the explicit browser-test query is present.
 if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
   window.__AMBOX_TEST__ = {
+    getRoomChatUiState() {
+      return {
+        toggleVisible: !!$('room-chat-toggle-wrap') && !$('room-chat-toggle-wrap').classList.contains('hidden'),
+        panelVisible: !!$('room-chat-panel') && !$('room-chat-panel').classList.contains('hidden'),
+        messageText: $('room-chat-log')?.textContent || ''
+      };
+    },
+    renderRoomChatForTest(messages) {
+      return renderRoomChatHistory(messages);
+    },
     getMenuState() {
       return {
         tabs: [...document.querySelectorAll('.tab-btn[data-tab]')].map(button => ({
@@ -7772,14 +7872,12 @@ async function connectSocket() {
       socket.emit('setCarModel', { carModel: selectedCar });
       const reconnectRoomCode = getReconnectRoomCode(gameStarted, mode, currentRoomInfo);
       if (reconnectRoomCode) socket.emit('joinWorld', { code: reconnectRoomCode });
-      friendsList.forEach(f => {
-        socket.emit('lookupFriend', { code: f.code });
-        socket.emit('watchFriend', { code: f.code });
-      });
+      setRoomChatAvailability(false);
     });
 
     socket.on('disconnect', () => {
       stopPerformancePing();
+      setRoomChatAvailability(false);
     });
 
     socket.on('connect_error', err => {
@@ -7816,16 +7914,6 @@ async function connectSocket() {
 
     socket.on('roomsList', renderRoomList);
     socket.on('worldsList', renderRoomList);
-
-    socket.on('presence', onlineList => {
-      friendsList.forEach(f => {
-        const found = onlineList.find(o => o.code === f.code);
-        f.online = !!found;
-        f.roomCode = found?.roomCode && found.roomCode !== 'GLOBAL' ? found.roomCode : null;
-      });
-      saveFriendsStorage();
-      renderFriendsUI();
-    });
 
     socket.on('friendLookupResult', ({ code, username, online, roomCode }) => {
       const f = friendsList.find(x => x.code === code);
@@ -7883,6 +7971,7 @@ async function connectSocket() {
 
     socket.on('roomJoined', world => {
       currentRoomInfo = world;
+      setRoomChatAvailability(true);
       worldConfig = {
         ...worldConfig,
         code: world.code,
@@ -7910,12 +7999,40 @@ async function connectSocket() {
 
     socket.on('joinError', msg => showToast('❌ ' + msg, 3500));
     socket.on('profileError', msg => showToast('❌ ' + msg, 3000));
+    socket.on('roomLeft', () => {
+      currentRoomInfo = null;
+      setRoomChatAvailability(false);
+      renderRoomChatHistory([]);
+    });
+    socket.on('roomChatHistory', messages => renderRoomChatHistory(messages));
+    socket.on('roomChatMessage', message => {
+      appendRoomChatMessage(message);
+      if (message?.senderId === socket.id && pendingRoomChatText === message.text) {
+        pendingRoomChatText = null;
+        if ($('room-chat-input')) $('room-chat-input').value = '';
+        if ($('room-chat-send')) $('room-chat-send').disabled = false;
+      }
+    });
+    socket.on('roomChatError', message => {
+      pendingRoomChatText = null;
+      if ($('room-chat-send')) $('room-chat-send').disabled = false;
+      showToast(String(message || 'Pesan tidak dapat dikirim'), 3200);
+    });
     socket.on('profileLoaded', prof => {
       currentUser = { ...prof, password: currentUser?.password || btoa(prof.password || '') };
       saveCurrentUser();
       applyUserToGame();
       updateAccountUI();
-      showToast('✅ Profil dimuat: ' + prof.username);
+      subscribeToFriendsPresence();
+      showToast('Profil dimuat: ' + prof.username);
+    });
+    socket.on('profileSaved', prof => {
+      if (!prof?.username) return;
+      currentUser = { ...prof, password: currentUser?.password || '' };
+      saveCurrentUser();
+      applyUserToGame();
+      updateAccountUI();
+      subscribeToFriendsPresence();
     });
 
     socket.on('init', ({ id, players }) => {
@@ -8725,6 +8842,7 @@ function toggleCourierContractActivity() {
 function setupUI() {
   loadCurrentUser();
   loadFriendsStorage();
+  loadRoomChatMutes();
   applyUserToGame();
   updateAccountUI();
   syncSettingsUI();
@@ -9032,6 +9150,42 @@ function setupUI() {
   $('btn-close-shop')?.addEventListener('click', () => $('shop-modal')?.classList.add('hidden'));
   document.querySelectorAll('.shop-item').forEach(btn => {
     btn.addEventListener('click', () => buyShopItem(btn.dataset.item));
+  });
+
+  $('btn-room-chat')?.addEventListener('click', () => {
+    if (!setRoomChatAvailability(true)) {
+      showToast('Chat tersedia setelah masuk ke room online.');
+      return;
+    }
+    const panel = $('room-chat-panel');
+    const open = !!panel?.classList.contains('hidden');
+    panel?.classList.toggle('hidden', !open);
+    $('btn-room-chat')?.setAttribute('aria-expanded', String(open));
+    if (open) $('room-chat-input')?.focus();
+  });
+  $('btn-room-chat-close')?.addEventListener('click', () => {
+    $('room-chat-panel')?.classList.add('hidden');
+    $('btn-room-chat')?.setAttribute('aria-expanded', 'false');
+  });
+  $('btn-room-chat-clear')?.addEventListener('click', () => renderRoomChatHistory([]));
+  $('btn-room-chat-unmute')?.addEventListener('click', () => {
+    mutedRoomChatCodes.clear();
+    saveRoomChatMutes();
+    if (socket?.connected && currentRoomInfo) socket.emit('joinWorld', { code: currentRoomInfo.code });
+    showToast('Daftar senyap lokal dikosongkan.');
+  });
+  $('room-chat-form')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const input = $('room-chat-input');
+    const text = String(input?.value || '').trim();
+    if (!text || pendingRoomChatText) return;
+    if (!setRoomChatAvailability(true)) {
+      showToast('Kamu belum berada di room online.');
+      return;
+    }
+    pendingRoomChatText = text;
+    $('room-chat-send').disabled = true;
+    socket.emit('sendRoomMessage', { text });
   });
 
   $('btn-invite-friend')?.addEventListener('click', () => {
