@@ -2154,6 +2154,15 @@ function getTrafficPedestrianYieldSpeed(car, pedestrians) {
   return targetSpeed;
 }
 
+function limitTrafficSpeedForSignal(car, targetSpeed, distanceToStop) {
+  // Keep the strictest limit from following distance and pedestrian yielding.
+  // A vehicle already beyond the stop line must be allowed to clear the junction.
+  if (distanceToStop <= 0) return targetSpeed;
+  const brakingDistance = Math.max(0, distanceToStop - 0.45);
+  const signalSpeed = Math.sqrt(2 * 8 * brakingDistance);
+  return Math.min(targetSpeed, signalSpeed);
+}
+
 function updateAmbientTraffic(dt) {
   if (!ambientTraffic) return;
   updateDowntownTrafficSignal(dt);
@@ -2174,9 +2183,8 @@ function updateAmbientTraffic(dt) {
     );
 
     // Berhenti sebelum garis henti; kendaraan yang sudah masuk simpang tetap mengosongkannya.
-    if (!greenForLane && distanceToStop > 0) {
-      const brakingDistance = Math.max(0, distanceToStop - 0.45);
-      targetSpeed = Math.min(car.cruiseSpeed, Math.sqrt(2 * 8 * brakingDistance));
+    if (!greenForLane) {
+      targetSpeed = limitTrafficSpeedForSignal(car, targetSpeed, distanceToStop);
     }
 
     const acceleration = targetSpeed < car.speed ? 9 : 3.5;
@@ -2438,6 +2446,20 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         approaching, noActiveCrossing, noLaneConflict, nearCrosswalk, passedCrosswalk,
         finite: [approaching, noActiveCrossing, noLaneConflict, nearCrosswalk, passedCrosswalk]
           .every(Number.isFinite)
+      };
+    },
+    testTrafficSignalYieldPriority() {
+      const car = { axis: 'z', x: -3.5, z: 0, direction: 1, cruiseSpeed: 10 };
+      const preservedYield = limitTrafficSpeedForSignal(car, 4, 10);
+      const signalLimited = limitTrafficSpeedForSignal(car, 10, 2);
+      const stopLine = limitTrafficSpeedForSignal(car, 10, 0.45);
+      const clearingJunction = limitTrafficSpeedForSignal(car, 4, -1);
+      return {
+        preservedYield,
+        signalLimited,
+        stopLine,
+        clearingJunction,
+        finite: [preservedYield, signalLimited, stopLine, clearingJunction].every(Number.isFinite)
       };
     },
     testTrafficFollowing() {
