@@ -502,12 +502,12 @@ io.on('connection', (socket) => {
 
   on('inviteFriend', ({ code, roomCode }) => {
     const sender = players.get(socket.id);
-    const friendCode = sanitizeCode(code);
+    const friendCode = String(code || '').trim().toUpperCase();
     const requestedRoomCode = sanitizeCode(roomCode);
     const targetSid = codeToSocket.get(friendCode);
     const room = worlds[requestedRoomCode];
     if (!sender?.code || !sender.roomCode || sender.roomCode !== requestedRoomCode || !room
-      || !/^[A-Z0-9]{6}$/.test(friendCode) || friendCode === sender.code
+      || !/^[A-Z0-9-]{4,12}$/.test(friendCode) || friendCode === sender.code
       || !targetSid || targetSid === socket.id) return;
     const now = Date.now();
     if (now - sender.lastInviteAt < 3000) return;
