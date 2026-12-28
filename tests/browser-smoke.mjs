@@ -282,6 +282,38 @@ try {
     const quality = await page.evaluate(() => JSON.parse(localStorage.getItem('ambox_settings_v1')).quality);
     assert.equal(quality, 'low', 'first-time touch profile should default to Low');
     assert.equal(await page.locator('#touch-controls').evaluate(el => !el.classList.contains('hidden')), true);
+    const touchLayout = await page.evaluate(() => {
+      const bounds = selector => {
+        const rect = document.querySelector(selector).getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      };
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        joystick: bounds('#joystick-base'),
+        actions: [...document.querySelectorAll('#action-buttons button')].map(button => {
+          const rect = button.getBoundingClientRect();
+          return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+        }),
+        containerPointerEvents: getComputedStyle(document.querySelector('#touch-controls')).pointerEvents,
+        joystickPointerEvents: getComputedStyle(document.querySelector('#joystick-base')).pointerEvents,
+        actionsPointerEvents: getComputedStyle(document.querySelector('#action-buttons')).pointerEvents
+      };
+    });
+    const insideViewport = rect =>
+      rect.left >= 0 && rect.top >= 0 &&
+      rect.right <= touchLayout.viewport.width &&
+      rect.bottom <= touchLayout.viewport.height;
+    assert.equal(insideViewport(touchLayout.joystick), true,
+      'mobile joystick should remain fully inside the viewport');
+    assert.ok(touchLayout.actions.length >= 1 &&
+      touchLayout.actions.every(insideViewport),
+      'mobile action buttons should remain fully inside the viewport');
+    assert.equal(touchLayout.containerPointerEvents, 'none',
+      'touch-control overlay should not block taps outside its controls');
+    assert.equal(touchLayout.joystickPointerEvents, 'auto',
+      'mobile joystick should receive touch input');
+    assert.equal(touchLayout.actionsPointerEvents, 'auto',
+      'mobile action buttons should receive touch input');
     assert.deepEqual(pageErrors, [], 'touch flow should not produce uncaught page errors');
     await page.close();
   }
