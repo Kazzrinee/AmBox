@@ -134,6 +134,13 @@ try {
   assert.equal(server.exitCode, null, 'malformed payloads must not stop the server');
 
   for (const username of ['constructor', '__proto__']) {
+    const deniedUnregistered = once(hostile, 'profileError');
+    hostile.emit('loginProfile', { username, password: '' });
+    assert.match(await deniedUnregistered, /akun atau password salah/i,
+      'unregistered prototype-named usernames must not authenticate');
+  }
+
+  for (const username of ['constructor', '__proto__']) {
     const registered = once(hostile, 'profileSaved');
     hostile.emit('registerProfile', { username, password: 'valid-test-password' });
     await registered;
