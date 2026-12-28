@@ -221,6 +221,13 @@ try {
     assert.equal(shadowProfiles.highDesktop.mapSize, 2048, 'desktop High should use a 2048px shadow map');
     assert.equal(shadowProfiles.highDesktop.coverage, 140, 'desktop High should cover a wider world area');
     assert.equal(shadowProfiles.highTouch.enabled, false, 'touch devices should keep dynamic shadows disabled');
+    const downtownSidewalks = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownSidewalkLayout());
+    assert.equal(downtownSidewalks.count, 80, 'downtown should build a bounded sidewalk grid around both main streets');
+    assert.equal(downtownSidewalks.hasNorthSouth, true, 'downtown sidewalks should cover the north-south street');
+    assert.equal(downtownSidewalks.hasEastWest, true, 'downtown sidewalks should cover the east-west street');
+    assert.equal(downtownSidewalks.finite, true, 'sidewalk transforms should remain finite');
+    assert.equal(downtownSidewalks.bounds, true, 'sidewalk segments should stay inside the district bounds');
+
     const atmosphereLayers = await page.evaluate(() => window.__AMBOX_TEST__.testAtmosphereVisualLayers());
     assert.equal(atmosphereLayers.desktopActive, true, 'desktop should build the advanced atmosphere group');
     assert.equal(atmosphereLayers.skyDome, true, 'desktop atmosphere should include the sky dome');
