@@ -3090,7 +3090,7 @@ function showStoryDialog(title, text) {
 }
 
 function clearMissionMarkers() {
-  missionMarkers.forEach(m => scene.remove(m));
+  missionMarkers.forEach(marker => disposeTransientMesh(marker));
   missionMarkers = [];
 }
 
