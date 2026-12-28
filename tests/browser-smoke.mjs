@@ -28,6 +28,12 @@ try {
   {
     const { page, pageErrors } = await openGame();
     assert.equal(await page.locator('#menu').isVisible(), true, 'menu should be visible on boot');
+    assert.equal(await page.evaluate(() => {
+      const canvas = document.querySelector('#game-canvas');
+      if (!canvas) return true;
+      const style = getComputedStyle(canvas);
+      return style.visibility === 'hidden' && style.pointerEvents === 'none';
+    }), true, 'game canvas should not intercept menu interaction before gameplay');
     await page.locator('#btn-open-settings').click();
     assert.equal(await page.locator('#settings-modal').isVisible(), true, 'settings should open');
     await page.locator('#setting-quality').selectOption('high');
@@ -271,6 +277,12 @@ try {
       page.locator('#ambox-menu').click()
     ]);
     await page.waitForFunction(() => !document.body.classList.contains('in-game') && !document.querySelector('#menu')?.classList.contains('hidden'));
+    assert.equal(await page.evaluate(() => {
+      const canvas = document.querySelector('#game-canvas');
+      if (!canvas) return true;
+      const style = getComputedStyle(canvas);
+      return style.visibility === 'hidden' && style.pointerEvents === 'none';
+    }), true, 'game canvas should stop intercepting input after returning to the menu');
     assert.deepEqual(pageErrors, [], 'desktop flow should not produce uncaught page errors');
     await page.close();
   }
