@@ -154,6 +154,19 @@ try {
       'reverse throttle should brake before changing direction from forward');
     assert.ok(vehicleHandling.reverseLaunch < 0,
       'reverse throttle should move backward after the vehicle stops');
+    const vehicleExit = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleExitSafety());
+    assert.equal(vehicleExit.fallbackFound, true,
+      'vehicle exit should find another side when the preferred side is blocked');
+    assert.equal(vehicleExit.fallbackAvoidsBlockedSide, true,
+      'vehicle exit should not place the player inside the blocked side');
+    assert.equal(vehicleExit.blockedWhenAllSidesBlocked, true,
+      'vehicle exit should remain in the car when every exit point is blocked');
+    assert.equal(vehicleExit.exitCompleted, true,
+      'vehicle exit should complete when a safe position exists');
+    assert.equal(vehicleExit.playerVisibleAfterExit, true,
+      'player rig should become visible after leaving a vehicle');
+    assert.equal(vehicleExit.finite, true,
+      'vehicle exit position should remain finite');
     const steeringHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleSteering());
     assert.ok(steeringHandling.highSpeed < steeringHandling.lowSpeed,
       'steering authority should decrease at high speed for stability');
