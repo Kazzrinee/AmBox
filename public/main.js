@@ -577,6 +577,7 @@ let currentMission = null;
 let missionMarkers = [];
 let keys = {};
 let vehicles = [];
+let ambientTraffic = null;
 let nearVehicle = null;
 let inVehicle = null;
 let wantedLevel = 0;
@@ -1451,6 +1452,7 @@ function disposeWorldObjectResources(root) {
 
 function buildWorld() {
   if (!worldGroup) return;
+  ambientTraffic = null;
   for (const child of [...worldGroup.children]) {
     disposeWorldObjectResources(child);
     worldGroup.remove(child);
@@ -1475,6 +1477,7 @@ function buildWorld() {
     buildRailwayMap();
   } else {
     buildDowntownMap();
+    buildDowntownTraffic();
   }
 
   // Awan besar gaya anime untuk map siang (Foto 4-5)
@@ -1781,6 +1784,80 @@ function addInstancedNeonSigns(signs) {
     batch.instanceMatrix.needsUpdate = true;
     worldGroup.add(batch);
   });
+}
+
+function buildDowntownTraffic() {
+  // Traffic ambient memakai dua InstancedMesh agar jumlah draw call tetap rendah.
+  // Kendaraan hanya aktif di Downtown; preset mobile dibatasi dua unit.
+  const count = isTouchDevice ? 2 : (gameSettings.quality === 'low' ? 3 : (gameSettings.quality === 'medium' ? 4 : 5));
+  const bodyGeometry = new THREE.BoxGeometry(1.9, 0.62, 4.0);
+  const cabinGeometry = new THREE.BoxGeometry(1.52, 0.58, 2.0);
+  const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.52, metalness: 0.16 });
+  const cabinMaterial = new THREE.MeshStandardMaterial({ color: 0x172432, roughness: 0.28, metalness: 0.12 });
+  const body = new THREE.InstancedMesh(bodyGeometry, bodyMaterial, count);
+  const cabin = new THREE.InstancedMesh(cabinGeometry, cabinMaterial, count);
+  const colors = [0xd7dce3, 0x9eabb9, 0x26384a, 0x8b3438, 0xb7a47d];
+  const cars = [];
+  const transform = new THREE.Object3D();
+
+  for (let i = 0; i < count; i++) {
+    const direction = i % 2 === 0 ? 1 : -1;
+    cars.push({
+      x: direction > 0 ? -3.5 : 3.5,
+      z: -170 + i * (340 / count),
+      direction,
+      speed: 7 + rng() * 4
+    });
+    body.setColorAt(i, new THREE.Color(colors[i % colors.length]));
+  }
+
+  for (let i = 0; i < count; i++) {
+    const car = cars[i];
+    const yaw = car.direction > 0 ? 0 : Math.PI;
+    transform.position.set(car.x, 0.56, car.z);
+    transform.rotation.set(0, yaw, 0);
+    transform.scale.set(1, 1, 1);
+    transform.updateMatrix();
+    body.setMatrixAt(i, transform.matrix);
+
+    transform.position.set(car.x, 1.13, car.z - car.direction * 0.12);
+    transform.updateMatrix();
+    cabin.setMatrixAt(i, transform.matrix);
+  }
+
+  body.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  cabin.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  body.instanceMatrix.needsUpdate = true;
+  cabin.instanceMatrix.needsUpdate = true;
+  // Matrices move along the full road, so a static instance bound would cull cars incorrectly.
+  body.frustumCulled = false;
+  cabin.frustumCulled = false;
+  worldGroup.add(body, cabin);
+  ambientTraffic = { cars, body, cabin, transform };
+}
+
+function updateAmbientTraffic(dt) {
+  if (!ambientTraffic) return;
+  const { cars, body, cabin, transform } = ambientTraffic;
+  for (let i = 0; i < cars.length; i++) {
+    const car = cars[i];
+    car.z += car.direction * car.speed * dt;
+    if (car.direction > 0 && car.z > 205) car.z = -205;
+    else if (car.direction < 0 && car.z < -205) car.z = 205;
+
+    const yaw = car.direction > 0 ? 0 : Math.PI;
+    transform.position.set(car.x, 0.56, car.z);
+    transform.rotation.set(0, yaw, 0);
+    transform.scale.set(1, 1, 1);
+    transform.updateMatrix();
+    body.setMatrixAt(i, transform.matrix);
+
+    transform.position.set(car.x, 1.13, car.z - car.direction * 0.12);
+    transform.updateMatrix();
+    cabin.setMatrixAt(i, transform.matrix);
+  }
+  body.instanceMatrix.needsUpdate = true;
+  cabin.instanceMatrix.needsUpdate = true;
 }
 
 function buildDowntownMap() {
@@ -4098,6 +4175,7 @@ function animate() {
   if (inVehicle) updateVehicle(dt);
   else { updatePlayer(dt); nearVehicle = findNearVehicle(); }
 
+  updateAmbientTraffic(dt);
   updateViewmodel(dt);
   updateRemotePlayers(dt);
   updateNPCs(dt);
