@@ -61,6 +61,16 @@ try {
       'steering authority should decrease at high speed for stability');
     assert.ok(steeringHandling.highGrip > steeringHandling.lowGrip,
       'higher tire grip should preserve more steering authority');
+    const driftHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleDrift());
+    assert.ok(driftHandling.peak.hellcat > driftHandling.peak.e30,
+      'Hellcat should have a more expressive drift response than E30');
+    assert.ok(driftHandling.peak.e30 > driftHandling.peak.supra,
+      'E30 should drift more than the more stable Supra');
+    assert.ok(driftHandling.recovered.hellcat < driftHandling.peak.hellcat * 0.2,
+      'Hellcat lateral slip should recover after steering is released');
+    assert.ok(Math.abs(driftHandling.lowSpeedSlip) < 0.01,
+      'low-speed steering should not create meaningful drift');
+    assert.equal(driftHandling.finite, true, 'drift state should remain finite');
     const vehiclePhysics = await page.evaluate(() => window.__AMBOX_TEST__.testVehiclePhysics());
     assert.ok(vehiclePhysics.highSpeedTraction < vehiclePhysics.lowSpeedTraction,
       'high lateral demand at speed should reduce available traction');
