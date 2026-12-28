@@ -507,6 +507,14 @@ try {
     assert.equal(mapCollision.sweptStartClear, true, mapId + ' should expose a safe approach to test a building collider');
     assert.equal(mapCollision.sweptMovementBlocked, true, mapId + ' swept movement should stop at a real building collider');
     assert.equal(mapCollision.sweptCameraClear, true, mapId + ' stopped first-person camera position should remain outside the collider');
+    const vehicleLighting = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleLighting());
+    assert.ok(vehicleLighting.vehicleCount >= 3, mapId + ' should create player vehicles for all car models');
+    assert.equal(vehicleLighting.cockpitAssetsPresent, true, mapId + ' vehicles should include a driver cockpit');
+    assert.equal(vehicleLighting.lightAssetsPresent, true, mapId + ' vehicles should include headlights, brake and reverse lamps');
+    assert.equal(vehicleLighting.forwardBrake, true, 'forward braking should activate brake lights');
+    assert.equal(vehicleLighting.reverseBrake, true, 'braking out of reverse should activate brake lights');
+    assert.equal(vehicleLighting.reverseLamp, true, 'reverse movement should activate reverse lamps');
+    assert.equal(vehicleLighting.coastingNoBrake, true, 'coasting should not falsely illuminate brake or reverse lamps');
     const ambientEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
     assert.equal(ambientEvent.built, true, mapId + ' should build its ambient event');
     assert.equal(ambientEvent.mapId, mapId);
