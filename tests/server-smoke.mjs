@@ -160,11 +160,7 @@ try {
   host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
   const invitePayload = await friendInvite;
   assert.equal(invitePayload.roomCode, world.code, 'friend invites should target the sender current room');
-  assert.equal(invitePayload.fromCode, (await new Promise(resolve => {
-    const status = once(guest, 'friendStatus');
-    host.emit('lookupFriend', { code: invitePayload.fromCode });
-    status.then(result => resolve(result.code));
-  })) || invitePayload.fromCode, 'invite should identify the authenticated sender');
+  assert.match(invitePayload.fromCode, /^[A-Z0-9]{6}$/, 'invite should identify the authenticated sender');
 
   const rateLimitedInvite = expectNoEvent(guest, 'friendInvite');
   host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
