@@ -1073,6 +1073,16 @@ function acceptServerProfile(profile) {
   return true;
 }
 
+function clearRevokedAccountSession() {
+  if (!currentUser?.sessionToken) return false;
+  currentUser = null;
+  pendingAccountOperation = null;
+  saveCurrentUser();
+  applyUserToGame();
+  updateAccountUI();
+  return true;
+}
+
 
 function generateFriendCode(username) {
   let hash = 0;
@@ -8121,7 +8131,16 @@ async function connectSocket() {
     socket.on('joinError', msg => showToast('❌ ' + msg, 3500));
     socket.on('profileError', msg => {
       pendingAccountOperation = null;
-      showToast('❌ ' + String(msg || 'Profil tidak dapat diproses'), 3000);
+      const message = String(msg || 'Profil tidak dapat diproses');
+      if (/sesi (?:berakhir|akun tidak valid|akun berakhir)/i.test(message)) {
+        clearRevokedAccountSession();
+      }
+      showToast('❌ ' + message, 3000);
+    });
+    socket.on('logoutComplete', () => {
+      if (clearRevokedAccountSession()) {
+        showToast('Sesi akun telah dicabut. Silakan login kembali.', 3500);
+      }
     });
     socket.on('roomLeft', () => {
       currentRoomInfo = null;
