@@ -2200,10 +2200,11 @@ function updateVehicle(dt) {
   v.group.position.x = clamp(v.group.position.x, -480, 480);
   v.group.position.z = clamp(v.group.position.z, -480, 480);
 
-  v.wheels.forEach(w => {
-    if (w.front) w.pivot.rotation.y = v.steer * 0.45;
-    w.mesh.rotation.x += (v.speed * dt) / 0.38;
-  });
+  for (let i = 0; i < v.wheels.length; i++) {
+    const wheel = v.wheels[i];
+    if (wheel.front) wheel.pivot.rotation.y = v.steer * 0.45;
+    wheel.mesh.rotation.x += (v.speed * dt) / 0.38;
+  }
 
   localRig.root.position.copy(v.group.position);
   localRig.root.rotation.y = v.group.rotation.y;
@@ -2261,7 +2262,8 @@ function updateNPCs(dt) {
   const cameraZ = camera.position.z;
   const distantAnimationDistanceSq = 55 * 55;
 
-  for (const n of npcs) {
+  for (let i = 0; i < npcs.length; i++) {
+    const n = npcs[i];
     if (!n.alive) continue;
     const pos = n.rig.root.position;
     if (n.moveAxis === 'z') {
@@ -2958,9 +2960,17 @@ function updateWanted(dt) {
     wantedLevel--;
     wantedTimer = 25;
     if (wantedLevel === 0) {
-      policeUnits.forEach(p => disposeTransientObject(p.group));
+      for (let i = 0; i < policeUnits.length; i++) {
+        disposeTransientObject(policeUnits[i].group);
+      }
       policeUnits = [];
-      policeOfficers.forEach(o => { if (o.alive) { ragdollifyRig(o.rig, new THREE.Vector3(0, 1, 0), 4); o.alive = false; } });
+      for (let i = 0; i < policeOfficers.length; i++) {
+        const officer = policeOfficers[i];
+        if (officer.alive) {
+          ragdollifyRig(officer.rig, new THREE.Vector3(0, 1, 0), 4);
+          officer.alive = false;
+        }
+      }
       policeOfficers = [];
       showToast('✅ Wanted hilang');
       updateHUD();
@@ -2974,7 +2984,8 @@ function updateWanted(dt) {
   const playerX = playerPos.x;
   const playerZ = playerPos.z;
 
-  policeUnits.forEach(p => {
+  for (let i = 0; i < policeUnits.length; i++) {
+    const p = policeUnits[i];
     p.flashTimer += dt;
     if (p.flashTimer > 0.25) {
       p.flashTimer = 0;
@@ -2997,10 +3008,11 @@ function updateWanted(dt) {
       const invDist = dist > 0 ? 1 / dist : 0;
       damageLocalPlayer(14 * dt, wantedDirectionScratch.set(dx * invDist, 0, dz * invDist));
     }
-  });
+  }
 
-  policeOfficers.forEach(o => {
-    if (!o.alive) return;
+  for (let i = 0; i < policeOfficers.length; i++) {
+    const o = policeOfficers[i];
+    if (!o.alive) continue;
     const dx = playerX - o.rig.root.position.x;
     const dz = playerZ - o.rig.root.position.z;
     const dist = Math.hypot(dx, dz);
@@ -3031,7 +3043,7 @@ function updateWanted(dt) {
         damageLocalPlayer(8, shotDir.clone().negate());
       }
     }
-  });
+  }
 }
 
 // ================= MISSIONS BY MODE =================
