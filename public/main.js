@@ -3280,6 +3280,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const inputsCleared = () => Object.keys(keys).length === 0
         && joyVec.x === 0 && joyVec.y === 0
         && !mouseDown && !touchShoot && !adsActive
+        && lookDeltaX === 0 && lookDeltaY === 0
         && touchJoystickPointerId === null && touchLookPointerId === null;
       let enteredVehicle = false;
       let inputClearedOnEnter = false;
