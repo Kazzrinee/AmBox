@@ -2661,6 +2661,19 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         highTouch: getShadowQualityProfile('high', true)
       };
     },
+    testDowntownLandmarkPlaza() {
+      const layout = getDowntownLandmarkPlazaLayout();
+      return {
+        center: [layout.x, layout.z],
+        footprint: layout.footprint,
+        insideDistrict: Math.abs(layout.x) + layout.footprint / 2 <= 200
+          && Math.abs(layout.z) + layout.footprint / 2 <= 200,
+        clearOfMainRoads: Math.abs(layout.x) - layout.footprint / 2 > 16
+          && Math.abs(layout.z) - layout.footprint / 2 > 16,
+        benchCount: layout.benches.length,
+        finite: [layout.x, layout.z, layout.footprint, ...layout.benches.flat()].every(Number.isFinite)
+      };
+    },
     testDowntownSidewalkLayout() {
       const segments = getDowntownSidewalkSegments();
       const axes = new Set(segments.map(segment => segment.axis));
@@ -3187,6 +3200,133 @@ function buildDowntownCrosswalks() {
   stripes.receiveShadow = false;
   worldGroup.add(stripes);
 }
+function getDowntownLandmarkPlazaLayout() {
+  return {
+    x: 30,
+    z: 30,
+    footprint: 18,
+    benches: [
+      [24, 24, 0],
+      [36, 24, Math.PI],
+      [24, 36, Math.PI / 2],
+      [36, 36, -Math.PI / 2]
+    ]
+  };
+}
+
+function buildDowntownLandmarkPlaza() {
+  const layout = getDowntownLandmarkPlazaLayout();
+  const plazaMaterial = new THREE.MeshStandardMaterial({
+    color: 0x59616c, roughness: 0.9, metalness: 0.04
+  });
+  const stoneMaterial = new THREE.MeshStandardMaterial({
+    color: 0x89919b, roughness: 0.82, metalness: 0.08
+  });
+  const darkStoneMaterial = new THREE.MeshStandardMaterial({
+    color: 0x343d49, roughness: 0.72, metalness: 0.18
+  });
+  const waterMaterial = new THREE.MeshStandardMaterial({
+    color: 0x2d91a5, roughness: 0.22, metalness: 0.28,
+    transparent: true, opacity: 0.82
+  });
+
+  const pad = new THREE.Mesh(
+    new THREE.BoxGeometry(layout.footprint, 0.22, layout.footprint),
+    plazaMaterial
+  );
+  pad.position.set(layout.x, 0.11, layout.z);
+  pad.receiveShadow = true;
+  pad.castShadow = false;
+  worldGroup.add(pad);
+
+  const basin = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.25, 3.45, 0.72, 20, 1, false),
+    darkStoneMaterial
+  );
+  basin.position.set(layout.x, 0.58, layout.z);
+  basin.receiveShadow = true;
+  basin.castShadow = false;
+  worldGroup.add(basin);
+
+  const water = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.92, 2.92, 0.06, 20),
+    waterMaterial
+  );
+  water.position.set(layout.x, 0.96, layout.z);
+  water.castShadow = false;
+  water.receiveShadow = false;
+  worldGroup.add(water);
+
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(3.18, 0.16, 6, 24),
+    stoneMaterial
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(layout.x, 0.98, layout.z);
+  rim.castShadow = false;
+  rim.receiveShadow = true;
+  worldGroup.add(rim);
+
+  const pedestal = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.85, 1.1, 1.5, 8),
+    stoneMaterial
+  );
+  pedestal.position.set(layout.x, 1.72, layout.z);
+  pedestal.castShadow = false;
+  pedestal.receiveShadow = true;
+  worldGroup.add(pedestal);
+
+  const marker = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.38, 0.62, 2.6, 8),
+    darkStoneMaterial
+  );
+  marker.position.set(layout.x, 3.7, layout.z);
+  marker.castShadow = false;
+  marker.receiveShadow = true;
+  worldGroup.add(marker);
+
+  const benchSeat = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2.8, 0.18, 0.72),
+    darkStoneMaterial,
+    layout.benches.length
+  );
+  const benchBack = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2.8, 0.9, 0.16),
+    stoneMaterial,
+    layout.benches.length
+  );
+  const transform = new THREE.Object3D();
+  layout.benches.forEach(([x, z, rotation], index) => {
+    transform.position.set(x, 0.72, z);
+    transform.rotation.set(0, rotation, 0);
+    transform.scale.set(1, 1, 1);
+    transform.updateMatrix();
+    benchSeat.setMatrixAt(index, transform.matrix);
+
+    transform.position.set(
+      x - Math.sin(rotation) * 0.28,
+      1.2,
+      z - Math.cos(rotation) * 0.28
+    );
+    transform.updateMatrix();
+    benchBack.setMatrixAt(index, transform.matrix);
+  });
+
+  for (const batch of [benchSeat, benchBack]) {
+    batch.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    batch.instanceMatrix.needsUpdate = true;
+    batch.castShadow = false;
+    batch.receiveShadow = true;
+    worldGroup.add(batch);
+  }
+
+  return {
+    footprint: layout.footprint,
+    benchCount: layout.benches.length,
+    drawBatches: 8
+  };
+}
+
 function getDowntownSidewalkSegments() {
   const segments = [];
   const halfLength = 200;
@@ -3255,6 +3395,7 @@ function buildDowntownMap() {
   addRoadLine(-6.6, 0, 0.2, 400, 0xdddddd);
   addRoadLine(6.6, 0, 0.2, 400, 0xdddddd);
   buildDowntownSidewalks();
+  buildDowntownLandmarkPlaza();
   buildDowntownCrosswalks();
   buildDowntownTrafficSignals();
 
@@ -3268,6 +3409,7 @@ function buildDowntownMap() {
       const cx = bx + 18, cz = bz + 18;
       if (Math.abs(cx) < 16 || Math.abs(cz) < 16) continue;
       if (Math.hypot(cx, cz) < 24) continue;
+      if (Math.hypot(cx - 30, cz - 30) < 18) continue;
       if (rng() > 0.85 * worldConfig.density * (isTouchDevice ? 0.58 : 1)) continue;
       const w = 12 + rng() * 8;
       const d = 12 + rng() * 8;
