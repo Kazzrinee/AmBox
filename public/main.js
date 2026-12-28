@@ -1268,7 +1268,7 @@ function createCarModel(type = 'e30', colorKey = 'white') {
     }
     pivot.add(w);
     group.add(pivot);
-    wheels.push({ pivot, mesh: w, front: d.front });
+    wheels.push({ pivot, mesh: w, front: d.front, side: d.x < 0 ? -1 : 1, baseY: 0.39, suspensionOffset: 0, suspensionVelocity: 0 });
   });
 
   // Lampu depan menerangi malam
@@ -2376,6 +2376,16 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const lowGrip = getVehicleSteeringAuthority({ speed: 18, maxSpeed: 30, grip: 0.88 });
       return { lowSpeed, highSpeed, highGrip, lowGrip };
     },
+    testVehiclePhysics() {
+      const lowSpeedTraction = getVehicleTractionFactor({ speed: 5, maxSpeed: 30, grip: 1, steer: 1 });
+      const highSpeedTraction = getVehicleTractionFactor({ speed: 30, maxSpeed: 30, grip: 1, steer: 1 });
+      const highGripTraction = getVehicleTractionFactor({ speed: 30, maxSpeed: 30, grip: 1.08, steer: 1 });
+      const frontLoad = getVehicleSuspensionTarget({ front: true, side: -1 }, 24, 0);
+      const rearLoad = getVehicleSuspensionTarget({ front: false, side: -1 }, 24, 0);
+      const leftLoad = getVehicleSuspensionTarget({ front: true, side: -1 }, 0, 18);
+      const rightLoad = getVehicleSuspensionTarget({ front: true, side: 1 }, 0, 18);
+      return { lowSpeedTraction, highSpeedTraction, highGripTraction, frontLoad, rearLoad, leftLoad, rightLoad };
+    },
   };
 }
 
@@ -2899,10 +2909,24 @@ function applyVehicleThrottle(v, throttle, dt) {
   return v.speed;
 }
 
+function getVehicleTractionFactor(v) {
+  const speedRatio = clamp(Math.abs(v.speed) / Math.max(1, v.maxSpeed), 0, 1);
+  const lateralDemand = Math.abs(v.steer ?? 0) * speedRatio * speedRatio;
+  const gripCapacity = Math.max(0.1, v.grip ?? 1) * 0.62;
+  const slipDemand = Math.max(0, lateralDemand - gripCapacity);
+  return clamp(1 - slipDemand * 0.62, 0.72, 1);
+}
+
+function getVehicleSuspensionTarget(wheel, longitudinalAcceleration, lateralAcceleration) {
+  const pitchLoad = clamp(longitudinalAcceleration / 45, -0.055, 0.055);
+  const rollLoad = clamp(lateralAcceleration / 45, -0.045, 0.045);
+  return (wheel.front ? -pitchLoad : pitchLoad) + wheel.side * rollLoad;
+}
+
 function getVehicleSteeringAuthority(v) {
   const speedRatio = clamp(Math.abs(v.speed) / Math.max(1, v.maxSpeed), 0, 1);
   const speedAuthority = 1 - speedRatio * 0.38;
-  return clamp(speedAuthority * (v.grip ?? 1), 0.45, 1.12);
+  return clamp(speedAuthority * (v.grip ?? 1) * getVehicleTractionFactor(v), 0.45, 1.12);
 }
 
 function updateVehicle(dt) {
@@ -2916,7 +2940,11 @@ function updateVehicle(dt) {
     else if (keys['a']) steerIn = -1;
   }
 
+  const previousSpeed = v.speed;
   applyVehicleThrottle(v, fwd, dt);
+  v.longitudinalAcceleration = dt > 0.0001
+    ? clamp((v.speed - previousSpeed) / dt, -35, 35)
+    : 0;
 
   v.steer = THREE.MathUtils.lerp(v.steer, steerIn, Math.min(1, dt * 10));
 
@@ -2927,16 +2955,31 @@ function updateVehicle(dt) {
 
   vehicleForwardScratch.set(0, 0, 1).applyQuaternion(v.group.quaternion);
   v.group.position.addScaledVector(vehicleForwardScratch, v.speed * dt);
-  // Body roll and suspension react smoothly to steering and acceleration.
-  const bodyLean = -v.steer * Math.min(0.075, Math.abs(v.speed) / Math.max(1, v.maxSpeed) * 0.075);
+  // Weight transfer drives four independent spring-damper wheel offsets.
+  const speedRatio = clamp(Math.abs(v.speed) / Math.max(1, v.maxSpeed), 0, 1);
+  const bodyLean = -v.steer * Math.min(0.075, speedRatio * 0.075);
+  const bodyPitch = clamp(-v.longitudinalAcceleration * 0.0012, -0.035, 0.035);
   v.group.rotation.z = THREE.MathUtils.damp(v.group.rotation.z, bodyLean, 5.5, dt);
-  v.suspensionPhase = (v.suspensionPhase || 0) + dt * (2.2 + Math.abs(v.speed) * 0.22);
-  v.group.position.y = Math.sin(v.suspensionPhase) * Math.min(0.018, Math.abs(v.speed) * 0.00055);
+  v.group.rotation.x = THREE.MathUtils.damp(v.group.rotation.x, bodyPitch, 5, dt);
+  v.group.position.y = THREE.MathUtils.damp(v.group.position.y, 0, 8, dt);
   v.group.position.x = clamp(v.group.position.x, -480, 480);
   v.group.position.z = clamp(v.group.position.z, -480, 480);
 
+  const lateralAcceleration = v.steer * speedRatio * speedRatio * 18;
+  const springDt = Math.min(dt, 0.05);
   for (let i = 0; i < v.wheels.length; i++) {
     const wheel = v.wheels[i];
+    const targetOffset = getVehicleSuspensionTarget(
+      wheel, v.longitudinalAcceleration, lateralAcceleration
+    );
+    const springForce = (targetOffset - wheel.suspensionOffset) * 48;
+    wheel.suspensionVelocity += springForce * springDt;
+    wheel.suspensionVelocity *= Math.exp(-11 * springDt);
+    wheel.suspensionOffset = clamp(
+      wheel.suspensionOffset + wheel.suspensionVelocity * springDt,
+      -0.095, 0.095
+    );
+    wheel.pivot.position.y = wheel.baseY + wheel.suspensionOffset;
     if (wheel.front) wheel.pivot.rotation.y = v.steer * 0.45;
     wheel.mesh.rotation.x += (v.speed * dt) / 0.38;
   }
