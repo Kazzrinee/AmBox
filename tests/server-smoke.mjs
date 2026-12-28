@@ -64,6 +64,30 @@ try {
 
   const host = await connect(url); sockets.push(host);
 
+  const deniedSystemUpdate = once(host, 'worldError');
+  host.emit('updateWorld', { code: 'HILL01', name: 'System World Takeover' });
+  assert.match(await deniedSystemUpdate, /pemilik akun/i,
+    'system worlds must not be editable by ordinary authenticated players');
+  const systemWorldJoined = once(host, 'roomJoined');
+  host.emit('joinWorld', { code: 'HILL01' });
+  const systemWorld = await systemWorldJoined;
+  assert.equal(systemWorld.name, 'Hillside Anime Town',
+    'rejected system-world updates must not change saved world data');
+  host.emit('leaveWorld');
+
+  const validCharacter = once(host, 'characterSet');
+  host.emit('setCharacter', { character: 'runner' });
+  assert.equal(await validCharacter, 'runner', 'server should accept a known character ID');
+  const invalidCharacter = once(host, 'characterSet');
+  host.emit('setCharacter', { character: '<script>alert(1)</script>' });
+  assert.equal(await invalidCharacter, 'ghost', 'server should replace unknown character IDs with a safe default');
+  const validCar = once(host, 'carModelSet');
+  host.emit('setCarModel', { carModel: 'supra' });
+  assert.equal(await validCar, 'supra', 'server should accept a known vehicle model ID');
+  const invalidCar = once(host, 'carModelSet');
+  host.emit('setCarModel', { carModel: '../unexpected-model' });
+  assert.equal(await invalidCar, 'e30', 'server should replace unknown vehicle IDs with a safe default');
+
   const rttAcknowledgement = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Timed out waiting for perfPing acknowledgement')), 5000);
     host.emit('perfPing', { clientTime: Date.now() }, acknowledgement => {
