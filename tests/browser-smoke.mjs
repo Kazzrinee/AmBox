@@ -242,6 +242,7 @@ try {
     assert.equal(downtownInteriorAvailability.built, true);
     assert.equal(downtownInteriorAvailability.doorMatchesMap, true);
     assert.equal(downtownInteriorAvailability.colliderBoundsFinite, true);
+    assert.equal(downtownInteriorAvailability.doorClear, true, 'Downtown entrance should remain clear');
     const downtownInteriorInteraction = await page.evaluate(() => window.__AMBOX_TEST__.testMapInteriorInteraction());
     assert.equal(downtownInteriorInteraction.works, true, 'Downtown interior should support enter and exit');
 
@@ -416,6 +417,9 @@ try {
     assert.equal(availability.doorMatchesMap, true, mapId + ' entrance should be registered to the active map');
     assert.equal(availability.doorFinite, true, mapId + ' entrance coordinates should be finite');
     assert.equal(availability.colliderBoundsFinite, true, mapId + ' interior collision bounds should be finite');
+    assert.equal(availability.exteriorColliderCount, 5, mapId + ' should have five exterior wall collision segments');
+    assert.equal(availability.doorClear, true, mapId + ' should keep its entrance gap clear');
+    assert.equal(availability.sideWallBlocked, true, mapId + ' should block walking through exterior side walls');
     assert.equal(availability.name, expectedName, mapId + ' should show its own landmark identity');
     const interaction = await page.evaluate(() => window.__AMBOX_TEST__.testMapInteriorInteraction());
     assert.equal(interaction.works, true, mapId + ' should support entering and exiting its interior');
