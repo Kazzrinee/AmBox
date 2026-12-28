@@ -9,18 +9,47 @@ const browser = await chromium.launch({
 async function openGame({ touch = false } = {}) {
   const page = await browser.newPage({ viewport: { width: touch ? 390 : 1365, height: touch ? 844 : 900 } });
   const pageErrors = [];
+  const consoleMessages = [];
+  const failedRequests = [];
   page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('console', message => {
+    const entry = { type: message.type(), text: message.text() };
+    if (entry.type === 'error' || entry.type === 'warning') consoleMessages.push(entry);
+  });
+  page.on('requestfailed', request => failedRequests.push({
+    url: request.url(),
+    error: request.failure()?.errorText || 'unknown'
+  }));
   if (touch) {
     await page.addInitScript(() => {
-      localStorage.removeItem('ambox_settings_v1');
+      try { localStorage.removeItem('ambox_settings_v1'); } catch {}
       Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 5 });
     });
   }
   const booted = page.waitForEvent('console', message =>
-    message.type() === 'log' && message.text().includes('Ambox v6 main.js loaded')
+    message.type() === 'log' && message.text().includes('Ambox v6 main.js loaded'),
+    { timeout: 30000 }
   );
   await page.goto('http://127.0.0.1:4173/?ambox-test=1', { waitUntil: 'domcontentloaded' });
-  await booted;
+  try {
+    await booted;
+  } catch (error) {
+    const documentState = await page.evaluate(() => ({
+      readyState: document.readyState,
+      title: document.title,
+      testHookAvailable: !!window.__AMBOX_TEST__,
+      bodyText: document.body?.innerText?.slice(0, 700) || '',
+      scripts: [...document.scripts].map(script => script.src || 'inline')
+    })).catch(e => ({ evaluationError: e.message }));
+    throw new Error([
+      'AmBox browser startup did not complete.',
+      'Page errors: ' + JSON.stringify(pageErrors),
+      'Console errors: ' + JSON.stringify(consoleMessages),
+      'Failed requests: ' + JSON.stringify(failedRequests),
+      'Document state: ' + JSON.stringify(documentState),
+      'Original error: ' + error.message
+    ].join('\n'));
+  }
   return { page, pageErrors };
 }
 
