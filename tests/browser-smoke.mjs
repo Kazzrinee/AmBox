@@ -68,12 +68,52 @@ try {
     await page.locator('#setting-quality').selectOption('high');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('ambox_settings_v1')).quality), 'high');
     await page.locator('#btn-close-settings').click();
-    await page.locator('[data-tab="character"]').click();
-    assert.equal(await page.locator('#tab-character').evaluate(el => !el.classList.contains('hidden')), true);
+    const normalizedSettings = await page.evaluate(() => window.__AMBOX_TEST__.getSettingsNormalizationForTest({
+      quality: 'ultra', cameraStyle: 'invalid', fov: 400, sensitivity: 0.01,
+      volume: 150, cameraShake: 'yes', crosshair: false
+    }));
+    assert.equal(normalizedSettings.quality, 'medium', 'invalid quality should safely fall back to Medium');
+    assert.equal(normalizedSettings.cameraStyle, 'standard', 'invalid camera style should safely fall back to Standard');
+    assert.equal(normalizedSettings.fov, 100, 'persisted FOV should be clamped');
+    assert.equal(normalizedSettings.sensitivity, 0.5, 'persisted sensitivity should be clamped');
+    assert.equal(normalizedSettings.volume, 100, 'persisted volume should be clamped');
+    assert.equal(normalizedSettings.cameraShake, true, 'invalid toggle values should use defaults');
+    assert.equal(normalizedSettings.crosshair, false, 'valid saved toggle values should remain intact');
+
+    await page.locator('[data-tab="modes"]').click();
+    assert.equal(await page.locator('#tab-modes').isVisible(), true, 'mode panel should be reachable');
+    await page.locator('.mode-card[data-mode="explore"]').click();
+    assert.equal(await page.locator('#mode-selected-label').textContent(), 'Explorer');
+    assert.equal(await page.locator('#w-mode').inputValue(), 'explore',
+      'mode card selection should sync to the world builder');
+    const explorerMissions = await page.evaluate(() => window.__AMBOX_TEST__.getModeMissionInfoForTest('explore'));
+    assert.equal(explorerMissions.count, 4, 'Explorer should provide four checkpoints');
+    assert.deepEqual(explorerMissions.types, ['reach', 'reach', 'reach', 'reach'],
+      'Explorer should contain only location-based objectives');
+    await page.evaluate(() => {
+      const select = document.querySelector('#w-mode');
+      select.value = 'sandbox';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    assert.equal(await page.locator('.mode-card[data-mode="sandbox"]').getAttribute('aria-pressed'), 'true',
+      'world builder mode changes should sync to mode selection');
+    await page.locator('.mode-card[data-mode="free"]').click();
+
+    for (const tab of ['character', 'cars', 'worlds', 'activities', 'servers', 'profile', 'progress', 'play']) {
+      await page.locator('[data-tab="' + tab + '"]').click();
+      assert.equal(await page.locator('#tab-' + tab).isVisible(), true, tab + ' panel should open');
+      assert.equal(await page.locator('[data-tab="' + tab + '"]').getAttribute('aria-selected'), 'true',
+        tab + ' navigation should expose its active state');
+    }
+    assert.equal(await page.locator('#menu-progress-overview .progress-map-card').count(), 3,
+      'progress tab should show all three maps');
+    const menuState = await page.evaluate(() => window.__AMBOX_TEST__.getMenuState());
+    assert.ok(menuState.tabs.every(tab => tab.hasPanel), 'every menu tab should have a matching panel');
+
     await page.locator('[data-tab="worlds"]').click();
     await page.locator('.map-card[data-map="downtown"]').click();
     await page.locator('[data-tab="play"]').click();
-    assert.equal(await page.locator('#tab-play').evaluate(el => !el.classList.contains('hidden')), true);
+    assert.equal(await page.locator('#tab-play').isVisible(), true);
 
     await page.locator('#btn-solo').click();
     await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
@@ -708,6 +748,15 @@ try {
 
   {
     const { page, pageErrors } = await openGame({ touch: true });
+    await page.locator('[data-tab="modes"]').click();
+    const modeColumns = await page.locator('.mode-grid').evaluate(el =>
+      getComputedStyle(el).gridTemplateColumns.split(' ').length
+    );
+    assert.equal(modeColumns, 2, 'touch layout should use a two-column mode grid');
+    await page.locator('.mode-card[data-mode="explore"]').click();
+    assert.equal(await page.locator('#mode-selected-label').textContent(), 'Explorer',
+      'Explorer should be selectable on a touch layout');
+    await page.locator('[data-tab="play"]').click();
     await page.locator('#btn-solo').click();
     await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
     const quality = await page.evaluate(() => JSON.parse(localStorage.getItem('ambox_settings_v1')).quality);
