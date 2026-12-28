@@ -70,6 +70,13 @@ try {
       'longitudinal weight transfer should load front and rear suspension differently');
     assert.ok(vehiclePhysics.leftLoad < vehiclePhysics.rightLoad,
       'cornering should transfer suspension load between left and right wheels');
+    const driftHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleDrift());
+    assert.ok(Math.abs(driftHandling.hellcatSlip) > Math.abs(driftHandling.supraSlip),
+      'drift-oriented Hellcat should allow more controlled lateral slip than Supra');
+    assert.equal(driftHandling.lowSpeedSlip, 0, 'low-speed steering should not create unwanted lateral drift');
+    assert.ok(Math.abs(driftHandling.recoveredSlip) < driftHandling.initialRecovery,
+      'lateral slip should recover when steering input is released');
+    assert.equal(driftHandling.finite, true, 'drift simulation should remain finite');
     const surfaceHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleSurfaces());
     assert.deepEqual(surfaceHandling.ids, ['asphalt', 'grass', 'gravel', 'rail', 'concrete']);
     assert.ok(surfaceHandling.asphaltLaunch > surfaceHandling.grassLaunch,
