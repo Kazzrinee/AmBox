@@ -409,9 +409,9 @@ function initAdvancedGraphics(sceneRef, cameraRef, rendererRef) {
   advancedPreviousCamera = {x:cameraRef.rotation.x,y:cameraRef.rotation.y,z:cameraRef.rotation.z};
 }
 
-function rebuildAdvancedGraphicsForQuality() {
-  if (!renderer || !scene || !camera) return;
-
+function disposeAdvancedGraphicsResources({ disposeEnvironment = false } = {}) {
+  // Dispose post-processing first so its internal render targets are released
+  // before the scene-owned graphics objects are removed.
   if (advancedComposer) {
     for (const pass of advancedComposer.passes || []) {
       pass.dispose?.();
@@ -422,7 +422,7 @@ function rebuildAdvancedGraphicsForQuality() {
   }
 
   if (advancedGraphicsGroup) {
-    scene.remove(advancedGraphicsGroup);
+    scene?.remove(advancedGraphicsGroup);
     advancedGraphicsGroup.traverse(object => object.renderTarget?.dispose?.());
     disposeWorldObjectResources(advancedGraphicsGroup);
     advancedGraphicsGroup = null;
@@ -434,12 +434,17 @@ function rebuildAdvancedGraphicsForQuality() {
   advancedMotionPass = null;
   advancedPreviousCamera = null;
 
-  if (envTex) {
+  if (disposeEnvironment && envTex) {
     envTex.dispose();
     envTex = null;
+    if (scene) scene.environment = null;
   }
-  scene.environment = null;
+}
 
+function rebuildAdvancedGraphicsForQuality() {
+  if (!renderer || !scene || !camera) return;
+
+  disposeAdvancedGraphicsResources({ disposeEnvironment: true });
   buildEnvironmentMap();
   initAdvancedGraphics(scene, camera, renderer);
 }
