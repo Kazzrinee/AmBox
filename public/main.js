@@ -3488,6 +3488,34 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         offlineOnly: !onlineWithVehicleAccepted
       };
     },
+    testDrivingTrialRecordStorage() {
+      const mapId = worldConfig.mapId;
+      const previousRecord = drivingTrialRecords[mapId];
+      const previousStorage = localStorage.getItem(DRIVING_TRIAL_RECORDS_KEY);
+      let firstResult, slowerResult, fasterResult, storedRecord;
+      try {
+        delete drivingTrialRecords[mapId];
+        localStorage.removeItem(DRIVING_TRIAL_RECORDS_KEY);
+        firstResult = saveDrivingTrialRecord(mapId, 75.25);
+        slowerResult = saveDrivingTrialRecord(mapId, 80);
+        fasterResult = saveDrivingTrialRecord(mapId, 70.5);
+        const stored = JSON.parse(localStorage.getItem(DRIVING_TRIAL_RECORDS_KEY) || '{}');
+        storedRecord = stored[mapId];
+      } finally {
+        if (previousRecord === undefined) delete drivingTrialRecords[mapId];
+        else drivingTrialRecords[mapId] = previousRecord;
+        try {
+          if (previousStorage === null) localStorage.removeItem(DRIVING_TRIAL_RECORDS_KEY);
+          else localStorage.setItem(DRIVING_TRIAL_RECORDS_KEY, previousStorage);
+        } catch {}
+      }
+      return {
+        firstRunSetsRecord: firstResult?.isRecord === true && firstResult.bestTime === 75.25,
+        slowerRunKeepsRecord: slowerResult?.isRecord === false && slowerResult.bestTime === 75.25,
+        fasterRunReplacesRecord: fasterResult?.isRecord === true && fasterResult.bestTime === 70.5,
+        persistsPerMap: storedRecord === 70.5
+      };
+    },
     testDrivingTrialWorldReset() {
       const previousTrial = activeDrivingTrial;
       const previousMarkerCount = drivingTrialMarkers.length;
