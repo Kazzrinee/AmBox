@@ -299,6 +299,9 @@ io.on('connection', (socket) => {
     roomCode: null,
     accountKey: null,
     lastMoveAt: 0,
+    lastShootAt: 0,
+    lastAbilityAt: 0,
+    lastMissionAt: 0,
     lastHitAt: 0
   });
 
@@ -559,21 +562,45 @@ io.on('connection', (socket) => {
 
   socket.on('shoot', (data = {}) => {
     const p = players.get(socket.id);
-    if (!p || !p.roomCode) return;
-    socket.to(p.roomCode).emit('playerShoot', [socket.id, data]);
+    if (!p || !p.roomCode || !worlds[p.roomCode] || !data || typeof data !== 'object') return;
+    const now = Date.now();
+    if (now - p.lastShootAt < 80) return;
+    const keys = ['x', 'y', 'z', 'dx', 'dy', 'dz'];
+    const shot = {};
+    for (const key of keys) {
+      const value = Number(data[key]);
+      if (!Number.isFinite(value) || Math.abs(value) > 100000) return;
+      shot[key] = value;
+    }
+    p.lastShootAt = now;
+    socket.to(p.roomCode).emit('playerShoot', [socket.id, shot]);
   });
 
   socket.on('useAbility', (data = {}) => {
     const p = players.get(socket.id);
-    if (!p || !p.roomCode) return;
-    socket.to(p.roomCode).emit('playerAbility', [socket.id, data]);
+    if (!p || !p.roomCode || !worlds[p.roomCode] || !data || typeof data !== 'object') return;
+    const now = Date.now();
+    if (now - p.lastAbilityAt < 500) return;
+    const ability = String(data.ability || '').slice(0, 24);
+    if (!ability) return;
+    const payload = { ability };
+    for (const key of ['x', 'y', 'z']) {
+      if (data[key] === undefined) continue;
+      const value = Number(data[key]);
+      if (!Number.isFinite(value) || Math.abs(value) > 100000) return;
+      payload[key] = value;
+    }
+    p.lastAbilityAt = now;
+    socket.to(p.roomCode).emit('playerAbility', [socket.id, payload]);
   });
 
   socket.on('hit', ({ targetId, damage }) => {
     const attacker = players.get(socket.id);
     const target = players.get(targetId);
-    if (!attacker || !target) return;
+    if (!attacker || !target || !attacker.roomCode) return;
     if (attacker.roomCode !== target.roomCode) return;
+    if (!activeRooms.get(attacker.roomCode)?.has(socket.id) ||
+        !activeRooms.get(attacker.roomCode)?.has(targetId)) return;
 
     const world = worlds[attacker.roomCode];
     if (world && !world.pvp) return;
@@ -614,7 +641,11 @@ io.on('connection', (socket) => {
 
   socket.on('missionComplete', (missionId) => {
     const p = players.get(socket.id);
-    if (!p || !p.roomCode) return;
+    if (!p || !p.roomCode || !worlds[p.roomCode]) return;
+    const now = Date.now();
+    if (now - p.lastMissionAt < 1000) return;
+    if (typeof missionId !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(missionId)) return;
+    p.lastMissionAt = now;
     io.to(p.roomCode).emit('missionDone', { id: socket.id, missionId });
   });
 
