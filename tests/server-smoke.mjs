@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { io as createSocket } from 'socket.io-client';
@@ -36,6 +36,9 @@ async function connect(url) {
 
 const port = await reservePort();
 const dataDir = await mkdtemp(path.join(os.tmpdir(), 'ambox-room-capacity-'));
+await writeFile(path.join(dataDir, 'ambox_profiles.json'), JSON.stringify({
+  legacy: { username: 'Legacy', password: 'oldpass', code: 'AMB-LEGACY', money: 500, kills: 0, level: 1 }
+}));
 const server = spawn(process.execPath, ['server.js'], {
   cwd: path.resolve('..', 'server'),
   env: { ...process.env, PORT: String(port), AMBOX_DATA_DIR: dataDir, NODE_ENV: 'test' },
@@ -60,6 +63,24 @@ try {
   assert.equal(ready, true, 'backend should become healthy');
 
   const host = await connect(url); sockets.push(host);
+
+  const legacyLoaded = once(host, 'profileLoaded');
+  host.emit('loginProfile', { username: 'Legacy', password: 'oldpass' });
+  assert.equal((await legacyLoaded).username, 'Legacy', 'existing plaintext accounts should remain able to log in');
+
+  for (const username of ['constructor', '__proto__']) {
+    const denied = once(host, 'profileError');
+    host.emit('loginProfile', { username, password: '' });
+    assert.match(await denied, /Akun atau password salah/, username + ' must reject an empty password');
+
+    const registered = once(host, 'profileSaved');
+    host.emit('registerProfile', { username, password: 'safe-pass-123' });
+    assert.equal((await registered).username, username, username + ' should be storable as an ordinary account key');
+
+    const authenticated = once(host, 'profileLoaded');
+    host.emit('loginProfile', { username, password: 'safe-pass-123' });
+    assert.equal((await authenticated).username, username, username + ' should authenticate with its real password');
+  }
   const created = once(host, 'worldCreated');
   const hostJoined = once(host, 'roomJoined');
   host.emit('createWorld', { name: 'Capacity Test', maxPlayers: 2 });
@@ -142,5 +163,9 @@ try {
     server.once('exit', resolve);
     setTimeout(resolve, 3000);
   });
+  const savedProfiles = JSON.parse(await readFile(path.join(dataDir, 'ambox_profiles.json'), 'utf8'));
+  assert.equal(Object.hasOwn(savedProfiles, 'constructor'), true, 'constructor account should persist as an own key');
+  assert.equal(Object.hasOwn(savedProfiles, '__proto__'), true, '__proto__ account should persist as an own key');
+  assert.equal(savedProfiles.legacy.username, 'Legacy', 'legacy profile data should remain present');
   await rm(dataDir, { recursive: true, force: true });
 }
