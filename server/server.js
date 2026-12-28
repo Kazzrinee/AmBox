@@ -103,6 +103,15 @@ function findValidSession(profile, token, now = Date.now()) {
     return stored.length === expected.length && timingSafeEqual(stored, expected);
   }) || null;
 }
+function hasActiveProfileSession(profile, tokenHash, now = Date.now()) {
+  return typeof tokenHash === 'string'
+    && /^[a-f0-9]{64}$/.test(tokenHash)
+    && Array.isArray(profile?.sessions)
+    && profile.sessions.some(session =>
+      session && session.tokenHash === tokenHash
+      && Number.isFinite(session.expiresAt) && session.expiresAt > now
+    );
+}
 function publicProfile(profile) {
   if (!profile) return null;
   const { password, passwordHash, sessions, ...safe } = profile;
@@ -606,6 +615,10 @@ io.on('connection', (socket) => {
       return socket.emit('profileError', 'Sesi akun tidak valid');
     }
     const profile = profiles[key];
+    const player = players.get(socket.id);
+    if (!player || !hasActiveProfileSession(profile, player.sessionTokenHash)) {
+      return socket.emit('profileError', 'Sesi akun berakhir. Silakan login kembali.');
+    }
     const previous = JSON.parse(JSON.stringify(profile));
     profile.money = Math.max(0, Math.min(999999999, Number(data.money) || 0));
     profile.kills = Math.max(0, Math.min(999999999, Number(data.kills) || 0));
