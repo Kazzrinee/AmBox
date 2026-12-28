@@ -687,6 +687,7 @@ let vehicles = [];
 let ambientTraffic = null;
 let ambientPedestrians = null;
 let ambientCrossingPedestrians = null;
+let ambientEventState = null;
 let downtownBuildingColliders = [];
 let downtownInteriorColliders = [];
 let downtownInteriorGroup = null;
@@ -1737,6 +1738,7 @@ function buildWorld() {
   ambientTraffic = null;
   ambientPedestrians = null;
   ambientCrossingPedestrians = null;
+  ambientEventState = null;
   downtownPedestrianWalkActive = false;
   downtownTrafficSignal = null;
   downtownSignalVisual = null;
@@ -1773,6 +1775,7 @@ function buildWorld() {
   buildDowntownTraffic();
   buildDowntownPedestrians();
   if (mapId === 'downtown') buildDowntownCrossingPedestrians();
+  buildMapAmbientEvent(mapId);
 
   // Awan map siang dan dunia dinamis.
   if ((worldConfig.theme === 'day' || worldConfig.theme === 'dynamic') && !isTouchDevice) {
@@ -1780,6 +1783,72 @@ function buildWorld() {
   }
   captureDynamicCityMaterials();
   if (worldConfig.theme === 'dynamic') updateDynamicWorld(0, true);
+}
+
+function buildMapAmbientEvent(mapId) {
+  const profiles = {
+    hillside: { name: 'Hillside Weekend Market', x: -18, z: 18, canopy: 0xe66b4f, trim: 0x654b3d },
+    railway: { name: 'Railway Platform Pop-up', x: 18, z: 12, canopy: 0xe3b34b, trim: 0x465767 },
+    downtown: { name: 'Downtown Night Market', x: 18, z: 18, canopy: 0x4f83c8, trim: 0x343b4b }
+  };
+  const profile = profiles[mapId] || profiles.hillside;
+  const group = new THREE.Group();
+  group.name = 'ambox-ambient-event-' + mapId;
+
+  const canopyMaterial = new THREE.MeshStandardMaterial({
+    color: profile.canopy, roughness: 0.72, metalness: 0.04
+  });
+  const trimMaterial = new THREE.MeshStandardMaterial({
+    color: profile.trim, roughness: 0.78
+  });
+  const signMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffe6a6, emissive: profile.canopy, emissiveIntensity: 0.65, roughness: 0.55
+  });
+  const addBox = (width, height, depth, material, x, y, z) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = !isTouchDevice;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+
+  addBox(5.8, 0.24, 3.8, canopyMaterial, 0, 3.05, 0);
+  for (const x of [-2.55, 2.55]) {
+    for (const z of [-1.55, 1.55]) addBox(0.16, 3.0, 0.16, trimMaterial, x, 1.5, z);
+  }
+  addBox(4.5, 0.95, 1.1, trimMaterial, 0, 0.65, 0.8);
+  addBox(3.6, 0.55, 0.12, signMaterial, 0, 2.25, 1.95);
+  addBox(0.8, 0.55, 0.7, canopyMaterial, -1.65, 0.28, -0.8);
+  addBox(0.8, 0.55, 0.7, canopyMaterial, 1.65, 0.28, -0.8);
+
+  const light = new THREE.PointLight(profile.canopy, isTouchDevice ? 0.65 : 1.0, 13, 2);
+  light.position.set(0, 3.8, 0);
+  group.add(light);
+  group.position.set(profile.x, 0, profile.z);
+  worldGroup.add(group);
+
+  ambientEventState = {
+    mapId,
+    name: profile.name,
+    group,
+    elapsed: 0,
+    active: true,
+    cycleDuration: 120,
+    activeDuration: 42
+  };
+}
+
+function updateAmbientEvent(dt) {
+  const event = ambientEventState;
+  if (!event || !Number.isFinite(dt) || dt <= 0) return;
+  event.elapsed += Math.min(dt, 1);
+  const phase = event.elapsed % event.cycleDuration;
+  const active = phase < event.activeDuration;
+  if (active === event.active) return;
+  event.active = active;
+  event.group.visible = active;
+  showToast(active ? event.name + ' is now open' : event.name + ' has closed', 3000);
 }
 
 function buildClouds() {
@@ -2836,6 +2905,29 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         ),
         signalControlled: !!downtownTrafficSignal,
         railwayTrafficAvoidsTracks: worldConfig.mapId !== 'railway' || cars.every(car => car.axis === 'x' && Math.abs(Math.abs(car.z) - 3.5) < 0.01)
+      };
+    },
+    testAmbientEvent() {
+      const event = ambientEventState;
+      if (!event) return { built: false };
+      const originalElapsed = event.elapsed;
+      const originalActive = event.active;
+      const originalVisible = event.group.visible;
+      updateAmbientEvent(43);
+      const closesOnSchedule = !event.active && !event.group.visible;
+      updateAmbientEvent(78);
+      const reopensOnSchedule = event.active && event.group.visible;
+      event.elapsed = originalElapsed;
+      event.active = originalActive;
+      event.group.visible = originalVisible;
+      return {
+        built: !!event.group.parent,
+        mapId: event.mapId,
+        name: event.name,
+        finite: [event.group.position.x, event.group.position.y, event.group.position.z, event.elapsed].every(Number.isFinite),
+        startsVisible: originalVisible,
+        closesOnSchedule,
+        reopensOnSchedule
       };
     },
     testMapBuildingCollision() {
@@ -6697,6 +6789,7 @@ function animate() {
 
   updateAmbientTraffic(dt);
   updateDowntownPedestrians(dt);
+  updateAmbientEvent(dt);
   updateDynamicWorld(dt);
   updateViewmodel(dt);
   updateRemotePlayers(dt);
