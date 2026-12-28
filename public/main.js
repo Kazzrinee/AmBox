@@ -728,6 +728,8 @@ let lookDeltaY = 0;
 let mouseDown = false;
 let touchShoot = false;
 let joyVec = { x: 0, y: 0 };
+let touchJoystickPointerId = null;
+let touchLookPointerId = null;
 let playerBob = 0;
 let recoil = 0;
 let reloadAnim = 0;
@@ -2804,8 +2806,38 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       return {
         contextLost: rendererContextLost,
         loopRunning: gameLoopRunning,
-        frameScheduled: animationFrameId !== 0
+        frameScheduled: animationFrameId !== 0,
+        inputsCleared: Object.keys(keys).length === 0
+          && joyVec.x === 0 && joyVec.y === 0
+          && !mouseDown && !touchShoot && !adsActive
+          && lookDeltaX === 0 && lookDeltaY === 0
+          && touchJoystickPointerId === null && touchLookPointerId === null
       };
+    },
+    seedInputStateForTest() {
+      keys = { w: true, shift: true };
+      joyVec.x = 0.4;
+      joyVec.y = 0.8;
+      mouseDown = true;
+      touchShoot = true;
+      adsActive = true;
+      lookDeltaX = 42;
+      lookDeltaY = -42;
+      touchJoystickPointerId = 701;
+      touchLookPointerId = 702;
+      return true;
+    },
+    testPauseInputReset() {
+      if (!gameStarted || !gameLoopRunning) return { available: false };
+      this.seedInputStateForTest();
+      setGamePaused(true);
+      const clearedWhilePaused = Object.keys(keys).length === 0
+        && joyVec.x === 0 && joyVec.y === 0
+        && !mouseDown && !touchShoot && !adsActive
+        && lookDeltaX === 0 && lookDeltaY === 0
+        && touchJoystickPointerId === null && touchLookPointerId === null;
+      setGamePaused(false);
+      return { available: true, clearedWhilePaused, resumed: gameLoopRunning };
     },
     testProceduralSurfaceLibrary() {
       const keys = ['asphalt', 'concrete', 'paintedMetal', 'foliage', 'wetAsphalt', 'glass'];
@@ -3216,7 +3248,11 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
     },
     testVehicleExitSafety() {
       const fakeVehicle = {
-        group: new THREE.Group()
+        group: new THREE.Group(),
+        carType: 'e30',
+        speed: 4,
+        lateralSpeed: 1,
+        occupied: false
       };
       fakeVehicle.group.position.set(0, 0, 0);
       fakeVehicle.group.rotation.y = 0;
@@ -3233,18 +3269,54 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const previousVehicleOccupied = fakeVehicle.occupied;
       const previousSpeed = fakeVehicle.speed;
       const previousLateralSpeed = fakeVehicle.lateralSpeed;
+      const previousKeys = keys;
+      const previousJoy = { ...joyVec };
+      const previousMouseDown = mouseDown;
+      const previousTouchShoot = touchShoot;
+      const previousAdsActive = adsActive;
+      const previousLookDelta = { x: lookDeltaX, y: lookDeltaY };
+      const previousJoystickPointer = touchJoystickPointerId;
+      const previousLookPointer = touchLookPointerId;
+      const inputsCleared = () => Object.keys(keys).length === 0
+        && joyVec.x === 0 && joyVec.y === 0
+        && !mouseDown && !touchShoot && !adsActive
+        && lookDeltaX === 0 && lookDeltaY === 0
+        && touchJoystickPointerId === null && touchLookPointerId === null;
+      let enteredVehicle = false;
+      let inputClearedOnEnter = false;
+      let inputClearedOnExit = false;
       let exitedVisible = false;
       let exitCompleted = false;
 
       if (localRig) {
-        fakeVehicle.occupied = true;
-        fakeVehicle.speed = 4;
-        fakeVehicle.lateralSpeed = 1;
-        inVehicle = fakeVehicle;
         localRig.root.position.set(0, 0, 0);
-        localRig.root.visible = false;
-        if (viewRoot) viewRoot.visible = false;
+        keys = { w: true, f: true };
+        joyVec.x = 0.65;
+        joyVec.y = 0.8;
+        mouseDown = true;
+        touchShoot = true;
+        adsActive = true;
+        lookDeltaX = 15;
+        lookDeltaY = -15;
+        touchJoystickPointerId = 101;
+        touchLookPointerId = 102;
+
+        enteredVehicle = enterVehicle(fakeVehicle);
+        inputClearedOnEnter = inputsCleared();
+
+        keys = { s: true };
+        joyVec.x = -0.4;
+        joyVec.y = -0.6;
+        mouseDown = true;
+        touchShoot = true;
+        adsActive = true;
+        lookDeltaX = 25;
+        lookDeltaY = -25;
+        touchJoystickPointerId = 103;
+        touchLookPointerId = 104;
+
         exitCompleted = exitVehicle();
+        inputClearedOnExit = inputsCleared();
         exitedVisible = localRig.root.visible;
       }
 
@@ -3257,11 +3329,24 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       fakeVehicle.occupied = previousVehicleOccupied;
       fakeVehicle.speed = previousSpeed;
       fakeVehicle.lateralSpeed = previousLateralSpeed;
+      keys = previousKeys;
+      joyVec.x = previousJoy.x;
+      joyVec.y = previousJoy.y;
+      mouseDown = previousMouseDown;
+      touchShoot = previousTouchShoot;
+      adsActive = previousAdsActive;
+      lookDeltaX = previousLookDelta.x;
+      lookDeltaY = previousLookDelta.y;
+      touchJoystickPointerId = previousJoystickPointer;
+      touchLookPointerId = previousLookPointer;
 
       return {
         fallbackFound: !!fallback,
         fallbackAvoidsBlockedSide: !!fallback && fallback.x < 0,
         blockedWhenAllSidesBlocked: blocked === null,
+        enteredVehicle,
+        inputClearedOnEnter,
+        inputClearedOnExit,
         exitCompleted,
         playerVisibleAfterExit: exitedVisible,
         finite: !!fallback && Number.isFinite(fallback.x) && Number.isFinite(fallback.z)
@@ -4524,12 +4609,31 @@ function findNearVehicle() {
   return closest;
 }
 
+function resetModeSwitchInputs() {
+  keys = {};
+  joyVec.x = 0;
+  joyVec.y = 0;
+  mouseDown = false;
+  touchShoot = false;
+  adsActive = false;
+  lookDeltaX = 0;
+  lookDeltaY = 0;
+  touchJoystickPointerId = null;
+  touchLookPointerId = null;
+  const joystickKnob = $('joystick-knob');
+  if (joystickKnob) joystickKnob.style.transform = 'translate(-50%, -50%)';
+}
+
 function enterVehicle(v) {
+  if (!v || !v.group || !localRig || inVehicle) return false;
+  resetModeSwitchInputs();
   inVehicle = v;
   v.occupied = true;
   localRig.root.visible = false;
   if (viewRoot) viewRoot.visible = false;
   showToast('Masuk: ' + CARS[v.carType].name);
+  updateHUD();
+  return true;
 }
 
 function findSafeVehicleExitPosition(vehicle, colliders = null) {
@@ -4558,6 +4662,7 @@ function exitVehicle() {
     return false;
   }
 
+  resetModeSwitchInputs();
   localRig.root.position.set(exitPos.x, 0, exitPos.z);
   localRig.root.rotation.y = v.group.rotation.y;
   localRig.root.visible = true;
@@ -4569,6 +4674,7 @@ function exitVehicle() {
   v.lateralSpeed = 0;
   inVehicle = null;
   showToast('Keluar dari kendaraan');
+  updateHUD();
   return true;
 }
 
@@ -6622,7 +6728,7 @@ function setupTouchControls() {
   const joyKnob = $('joystick-knob');
   if (!joyBase || !joyKnob) return;
 
-  let joyId = null, cx = 0, cy = 0;
+  let cx = 0, cy = 0;
 
   function updateJoy(x, y) {
     let dx = x - cx, dy = y - cy;
@@ -6635,7 +6741,7 @@ function setupTouchControls() {
 
   joyBase.addEventListener('pointerdown', e => {
     e.preventDefault();
-    joyId = e.pointerId;
+    touchJoystickPointerId = e.pointerId;
     joyBase.setPointerCapture(e.pointerId);
     const r = joyBase.getBoundingClientRect();
     cx = r.left + r.width / 2;
@@ -6643,20 +6749,20 @@ function setupTouchControls() {
     updateJoy(e.clientX, e.clientY);
   });
   joyBase.addEventListener('pointermove', e => {
-    if (e.pointerId !== joyId) return;
+    if (e.pointerId !== touchJoystickPointerId) return;
     e.preventDefault();
     updateJoy(e.clientX, e.clientY);
   });
   const resetJoy = e => {
-    if (e.pointerId !== joyId) return;
-    joyId = null; joyVec.x = 0; joyVec.y = 0;
+    if (e.pointerId !== touchJoystickPointerId) return;
+    touchJoystickPointerId = null; joyVec.x = 0; joyVec.y = 0;
     joyKnob.style.transform = 'translate(-50%, -50%)';
   };
   joyBase.addEventListener('pointerup', resetJoy);
   joyBase.addEventListener('pointercancel', resetJoy);
 
   const btnShoot = $('btn-shoot');
-  btnShoot?.addEventListener('pointerdown', e => { e.preventDefault(); touchShoot = true; });
+  btnShoot?.addEventListener('pointerdown', e => { e.preventDefault(); touchShoot = true; btnShoot.setPointerCapture?.(e.pointerId); });
   btnShoot?.addEventListener('pointerup', () => touchShoot = false);
   btnShoot?.addEventListener('pointercancel', () => touchShoot = false);
 
@@ -6686,19 +6792,19 @@ function setupTouchControls() {
   document.body.appendChild(interactButton);
 
   const btnAds = $('btn-ads');
-  btnAds?.addEventListener('pointerdown', e => { e.preventDefault(); adsActive = true; updateHUD(); });
+  btnAds?.addEventListener('pointerdown', e => { e.preventDefault(); adsActive = true; btnAds.setPointerCapture?.(e.pointerId); updateHUD(); });
   btnAds?.addEventListener('pointerup', () => { adsActive = false; updateHUD(); });
   btnAds?.addEventListener('pointercancel', () => { adsActive = false; updateHUD(); });
 
-  let lookId = null, lx = 0, ly = 0;
+  let lx = 0, ly = 0;
   renderer.domElement.addEventListener('pointerdown', e => {
     if (e.pointerType !== 'touch') return;
     e.preventDefault();
-    lookId = e.pointerId; lx = e.clientX; ly = e.clientY;
+    touchLookPointerId = e.pointerId; lx = e.clientX; ly = e.clientY;
     renderer.domElement.setPointerCapture(e.pointerId);
   });
   renderer.domElement.addEventListener('pointermove', e => {
-    if (e.pointerId !== lookId) return;
+    if (e.pointerId !== touchLookPointerId) return;
     e.preventDefault();
     const dx = e.clientX - lx, dy = e.clientY - ly;
     lx = e.clientX; ly = e.clientY;
@@ -6709,7 +6815,7 @@ function setupTouchControls() {
     lookDeltaX += dx;
     lookDeltaY += dy;
   });
-  const endLook = e => { if (e.pointerId === lookId) lookId = null; };
+  const endLook = e => { if (e.pointerId === touchLookPointerId) touchLookPointerId = null; };
   renderer.domElement.addEventListener('pointerup', endLook);
   renderer.domElement.addEventListener('pointercancel', endLook);
 }
@@ -6843,9 +6949,7 @@ function handleRendererContextLost(event) {
   gameLoopRunning = false;
   if (animationFrameId) cancelAnimationFrame(animationFrameId);
   animationFrameId = 0;
-  mouseDown = false;
-  touchShoot = false;
-  adsActive = false;
+  resetModeSwitchInputs();
   if (document.pointerLockElement === renderer?.domElement) {
     document.exitPointerLock?.();
   }
@@ -7043,15 +7147,8 @@ function setGamePaused(paused) {
   if (!gameStarted || gameLoopRunning === !paused) return;
   gameLoopRunning = !paused;
   if (paused) {
-    // Drop held inputs so a key/button pressed during pause cannot remain stuck.
-    keys = {};
-    mouseDown = false;
-    touchShoot = false;
-    adsActive = false;
-    joyVec.x = 0;
-    joyVec.y = 0;
-    const joystickKnob = $('joystick-knob');
-    if (joystickKnob) joystickKnob.style.transform = 'translate(-50%, -50%)';
+    // Drop held inputs and captured touch pointers before pausing simulation.
+    resetModeSwitchInputs();
     if (animationFrameId) cancelAnimationFrame(animationFrameId);
     animationFrameId = 0;
     if (document.pointerLockElement) document.exitPointerLock?.();
