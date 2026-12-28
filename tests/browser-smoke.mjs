@@ -682,6 +682,12 @@ try {
     assert.equal(discoveryPersistence.persisted, true, mapId + ' should persist discovery progress locally');
     assert.equal(discoveryPersistence.restored, true, mapId + ' discovery test should restore prior saved progress');
     assert.equal(await page.locator('#discovery-bar').isVisible(), true, mapId + ' should show the exploration counter');
+    const reconnect = await page.evaluate(() => window.__AMBOX_TEST__.testReconnectRoomSelection());
+    assert.equal(reconnect.activeRoom, 'AB12CD', mapId + ' should restore the active online room after reconnect');
+    assert.equal(reconnect.inactiveGame, null, mapId + ' should not rejoin rooms when gameplay is not active');
+    assert.equal(reconnect.localMode, null, mapId + ' should not join online rooms from local mode');
+    assert.equal(reconnect.invalidCode, null, mapId + ' should reject malformed saved room codes');
+    assert.equal(reconnect.missingRoom, null, mapId + ' should handle missing room state safely');
     const missionProgress = await page.evaluate(() => window.__AMBOX_TEST__.testMissionProgressPersistence());
     assert.equal(missionProgress.first, true, mapId + ' should record a newly completed mission');
     assert.equal(missionProgress.duplicateRejected, true, mapId + ' should reject duplicate mission completion');
