@@ -2050,6 +2050,80 @@ function updateDowntownPedestrians(dt) {
   }
 }
 
+
+function buildDowntownStreetlights() {
+  // Lampu jalan Downtown dibuat dalam tiga batch instanced: tiang, lengan, dan kepala lampu.
+  // Kepala memakai emissive material agar intensitasnya mengikuti siklus siang-malam.
+  const positions = [];
+  const offsets = [-150, -100, -50, 50, 100, 150];
+  for (const side of [-1, 1]) {
+    for (const offset of offsets) {
+      positions.push({ x: side * 12.5, z: offset, rotation: 0, armX: -side });
+      positions.push({ x: offset, z: side * 12.5, rotation: Math.PI / 2, armX: -side });
+    }
+  }
+
+  const count = positions.length;
+  const pole = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.08, 0.13, 5.8, 6),
+    new THREE.MeshStandardMaterial({ color: 0x343b46, roughness: 0.78, metalness: 0.52 }),
+    count
+  );
+  const arm = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2.65, 0.12, 0.12),
+    pole.material,
+    count
+  );
+  const lamp = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.23, 8, 6),
+    new THREE.MeshStandardMaterial({
+      color: 0xffd9a0,
+      emissive: 0xffa94d,
+      emissiveIntensity: 0.34,
+      roughness: 0.38,
+      metalness: 0.08
+    }),
+    count
+  );
+  const transform = new THREE.Object3D();
+
+  for (let i = 0; i < count; i++) {
+    const p = positions[i];
+    transform.position.set(p.x, 2.9, p.z);
+    transform.rotation.set(0, 0, 0);
+    transform.scale.set(1, 1, 1);
+    transform.updateMatrix();
+    pole.setMatrixAt(i, transform.matrix);
+
+    const armDirection = p.rotation === 0 ? p.armX : p.armX;
+    transform.position.set(
+      p.x + (p.rotation === 0 ? armDirection * 1.18 : 0),
+      5.62,
+      p.z + (p.rotation !== 0 ? armDirection * 1.18 : 0)
+    );
+    transform.rotation.set(0, p.rotation, 0);
+    transform.updateMatrix();
+    arm.setMatrixAt(i, transform.matrix);
+
+    transform.position.set(
+      p.x + (p.rotation === 0 ? armDirection * 2.35 : 0),
+      5.48,
+      p.z + (p.rotation !== 0 ? armDirection * 2.35 : 0)
+    );
+    transform.rotation.set(0, 0, 0);
+    transform.updateMatrix();
+    lamp.setMatrixAt(i, transform.matrix);
+  }
+
+  for (const batch of [pole, arm, lamp]) {
+    batch.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    batch.instanceMatrix.needsUpdate = true;
+    batch.castShadow = false;
+    batch.receiveShadow = false;
+    worldGroup.add(batch);
+  }
+}
+
 function buildDowntownMap() {
   // Metro kota padat (malam / neon)
   addRoadStrip(0, 0, 14, 400, 0x20232b);
@@ -2094,6 +2168,7 @@ function buildDowntownMap() {
     emissiveIntensity: 0.5
   });
   addInstancedNeonSigns(neonSigns);
+  buildDowntownStreetlights();
 }
 
 // ================= RAGDOLL =================
