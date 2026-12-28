@@ -69,8 +69,8 @@ try {
       'impact should reduce player vehicle speed');
     assert.ok(trafficCollision.cooldownAfterImpact > 0,
       'collision response should activate a short cooldown');
-    assert.equal(trafficCollision.repeatCollision, true,
-      'overlap should remain physically separated on the next update');
+    assert.equal(trafficCollision.repeatCollision, false,
+      'separated vehicles should not register a duplicate collision on the next update');
     assert.equal(trafficCollision.speedAfterCooldownGuard, trafficCollision.speedAfterImpact,
       'cooldown should prevent repeated impact speed loss');
     assert.equal(trafficCollision.finite, true, 'collision response should keep finite physics state');
