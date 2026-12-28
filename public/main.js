@@ -585,6 +585,8 @@ let keys = {};
 let vehicles = [];
 let ambientTraffic = null;
 let ambientPedestrians = null;
+let ambientCrossingPedestrians = null;
+let downtownPedestrianWalkActive = false;
 let downtownTrafficSignal = null;
 let downtownSignalVisual = null;
 let nearVehicle = null;
@@ -1549,6 +1551,8 @@ function buildWorld() {
   if (!worldGroup) return;
   ambientTraffic = null;
   ambientPedestrians = null;
+  ambientCrossingPedestrians = null;
+  downtownPedestrianWalkActive = false;
   downtownTrafficSignal = null;
   downtownSignalVisual = null;
   for (const child of [...worldGroup.children]) {
@@ -1577,6 +1581,7 @@ function buildWorld() {
     buildDowntownMap();
     buildDowntownTraffic();
     buildDowntownPedestrians();
+    buildDowntownCrossingPedestrians();
   }
 
   // Awan map siang dan dunia dinamis.
@@ -1888,16 +1893,18 @@ function addInstancedNeonSigns(signs) {
 }
 
 const DOWNTOWN_SIGNAL_PHASES = [
-  { axis: 'z', aspect: 'green', duration: 10 },
+  { axis: 'z', aspect: 'green', duration: 20 },
   { axis: 'z', aspect: 'yellow', duration: 2 },
-  { axis: 'all', aspect: 'red', duration: 1 },
-  { axis: 'x', aspect: 'green', duration: 10 },
+  { axis: 'all', aspect: 'red', duration: 2 },
+  { axis: 'x', aspect: 'green', duration: 20 },
   { axis: 'x', aspect: 'yellow', duration: 2 },
-  { axis: 'all', aspect: 'red', duration: 1 }
+  { axis: 'all', aspect: 'red', duration: 2 },
+  { axis: 'ped', aspect: 'walk', duration: 20 },
+  { axis: 'all', aspect: 'red', duration: 2 }
 ];
 
 function buildDowntownTrafficSignals() {
-  // Satu unit sinyal dua-arah; material lampu diperbarui hanya saat fase berubah.
+  // Satu unit sinyal dua-arah dengan indikator penyeberangan pejalan kaki.
   const group = new THREE.Group();
   const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x303944, roughness: 0.72, metalness: 0.48 });
   const housingMaterial = new THREE.MeshStandardMaterial({ color: 0x171c24, roughness: 0.82 });
@@ -1926,6 +1933,22 @@ function buildDowntownTrafficSignals() {
     }
   }
 
+  const pedestrianHousing = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.42, 0.3),
+    housingMaterial.clone()
+  );
+  pedestrianHousing.position.set(0, 3.12, 0.02);
+  group.add(pedestrianHousing);
+  const pedestrianAspect = {
+    stop: new THREE.MeshStandardMaterial({ color: 0xff3b32, emissive: 0xe21b12, emissiveIntensity: 0.85 }),
+    walk: new THREE.MeshStandardMaterial({ color: 0x5cf08b, emissive: 0x20d85c, emissiveIntensity: 0.08 })
+  };
+  for (const [index, color] of ['stop', 'walk'].entries()) {
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 6), pedestrianAspect[color]);
+    lamp.position.set(index === 0 ? -0.17 : 0.17, 3.12, 0.205);
+    group.add(lamp);
+  }
+
   group.position.set(8.6, 0, 8.6);
   group.traverse(object => {
     if (object.isMesh) {
@@ -1934,7 +1957,7 @@ function buildDowntownTrafficSignals() {
     }
   });
   worldGroup.add(group);
-  downtownSignalVisual = { z: zAspect, x: xAspect };
+  downtownSignalVisual = { z: zAspect, x: xAspect, pedestrian: pedestrianAspect };
   downtownTrafficSignal = { phaseIndex: 0, elapsed: 0 };
   updateDowntownTrafficSignalVisuals();
 }
@@ -1949,6 +1972,9 @@ function updateDowntownTrafficSignalVisuals() {
       aspect[color].emissiveIntensity = color === active ? 1.65 : 0.08;
     }
   }
+  const pedestrianWalk = phase.axis === 'ped' && phase.aspect === 'walk';
+  downtownSignalVisual.pedestrian.walk.emissiveIntensity = pedestrianWalk ? 1.8 : 0.08;
+  downtownSignalVisual.pedestrian.stop.emissiveIntensity = pedestrianWalk ? 0.08 : 0.85;
 }
 
 function updateDowntownTrafficSignal(dt) {
@@ -2174,8 +2200,79 @@ function buildDowntownPedestrians() {
   ambientPedestrians = pedestrians;
 }
 
+function buildDowntownCrossingPedestrians() {
+  // NPC penyeberang menunggu fase walk; jumlah dibatasi untuk perangkat sentuh.
+  const count = isTouchDevice ? 2 : (gameSettings.quality === 'low' ? 2 : 4);
+  const crossings = [
+    { axis: 'x', fixed: -9.2 },
+    { axis: 'x', fixed: 9.2 },
+    { axis: 'z', fixed: -9.2 },
+    { axis: 'z', fixed: 9.2 }
+  ];
+  const shirts = [0x477ca8, 0xb66b55, 0x648c68, 0xb69a52];
+  const pedestrians = [];
+
+  for (let i = 0; i < count; i++) {
+    const crossing = crossings[i];
+    const rig = createRig({
+      character: 'ghost',
+      shirt: shirts[i % shirts.length],
+      pants: i % 2 ? 0x30343d : 0x242a32,
+      hair: i % 2 ? 0x292522 : 0x59432f
+    });
+    rig.root.scale.setScalar(0.92);
+    if (crossing.axis === 'x') {
+      rig.root.position.set(-7.6, 0, crossing.fixed);
+      rig.root.rotation.y = Math.PI / 2;
+    } else {
+      rig.root.position.set(crossing.fixed, 0, -7.6);
+      rig.root.rotation.y = 0;
+    }
+    rig.root.traverse(child => {
+      if (child.isMesh) {
+        child.castShadow = false;
+        child.receiveShadow = false;
+      }
+    });
+    worldGroup.add(rig.root);
+    pedestrians.push({
+      rig,
+      axis: crossing.axis,
+      fixed: crossing.fixed,
+      position: -7.6,
+      start: -7.6,
+      end: 7.6,
+      speed: 1.65,
+      crossing: false,
+      animationAccumulator: 0
+    });
+  }
+  ambientCrossingPedestrians = pedestrians;
+}
+
 function updateDowntownPedestrians(dt) {
   if (!ambientPedestrians) return;
+  const phase = downtownTrafficSignal
+    ? DOWNTOWN_SIGNAL_PHASES[downtownTrafficSignal.phaseIndex]
+    : null;
+  const walkActive = phase?.axis === 'ped' && phase.aspect === 'walk';
+
+  if (walkActive && !downtownPedestrianWalkActive && ambientCrossingPedestrians) {
+    for (const pedestrian of ambientCrossingPedestrians) {
+      pedestrian.position = pedestrian.start;
+      pedestrian.crossing = true;
+      pedestrian.animationAccumulator = 0;
+      if (pedestrian.axis === 'x') {
+        pedestrian.rig.root.position.set(pedestrian.start, 0, pedestrian.fixed);
+        pedestrian.rig.root.rotation.y = Math.PI / 2;
+      } else {
+        pedestrian.rig.root.position.set(pedestrian.fixed, 0, pedestrian.start);
+        pedestrian.rig.root.rotation.y = 0;
+      }
+    }
+  }
+  downtownPedestrianWalkActive = walkActive;
+
   const cameraX = camera.position.x;
   const cameraZ = camera.position.z;
   for (let i = 0; i < ambientPedestrians.length; i++) {
@@ -2211,6 +2308,55 @@ function updateDowntownPedestrians(dt) {
       animateRigWalk(pedestrian.rig, dt, pedestrian.speed, false);
     }
   }
+
+  if (!walkActive || !ambientCrossingPedestrians) return;
+  for (let i = 0; i < ambientCrossingPedestrians.length; i++) {
+    const pedestrian = ambientCrossingPedestrians[i];
+    if (!pedestrian.crossing) continue;
+    pedestrian.position = Math.min(pedestrian.end, pedestrian.position + pedestrian.speed * dt);
+    const pos = pedestrian.rig.root.position;
+    if (pedestrian.axis === 'x') pos.x = pedestrian.position;
+    else pos.z = pedestrian.position;
+    if (pedestrian.position >= pedestrian.end) pedestrian.crossing = false;
+
+    const dx = pos.x - cameraX;
+    const dz = pos.z - cameraZ;
+    if (dx * dx + dz * dz > 42 * 42) {
+      pedestrian.animationAccumulator += dt;
+      if (pedestrian.animationAccumulator >= 0.12) {
+        animateRigWalk(pedestrian.rig, pedestrian.animationAccumulator, pedestrian.speed, false);
+        pedestrian.animationAccumulator = 0;
+      }
+    } else {
+      pedestrian.animationAccumulator = 0;
+      animateRigWalk(pedestrian.rig, dt, pedestrian.speed, false);
+    }
+  }
+}
+
+
+// Test-only controls are exposed only when the explicit browser-test query is present.
+if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
+  window.__AMBOX_TEST__ = {
+    beginPedestrianWalk() {
+      if (!downtownTrafficSignal) return false;
+      downtownTrafficSignal.phaseIndex = DOWNTOWN_SIGNAL_PHASES.findIndex(
+        phase => phase.axis === 'ped' && phase.aspect === 'walk'
+      );
+      downtownTrafficSignal.elapsed = 0;
+      updateDowntownTrafficSignalVisuals();
+      return downtownTrafficSignal.phaseIndex >= 0;
+    },
+    getPedestrianState() {
+      return {
+        phase: DOWNTOWN_SIGNAL_PHASES[downtownTrafficSignal?.phaseIndex]?.axis ?? null,
+        crossings: (ambientCrossingPedestrians || []).map(pedestrian => ({
+          position: pedestrian.position,
+          crossing: pedestrian.crossing
+        }))
+      };
+    }
+  };
 }
 
 
