@@ -19,7 +19,7 @@ async function openGame({ touch = false } = {}) {
   const booted = page.waitForEvent('console', message =>
     message.type() === 'log' && message.text().includes('Ambox v6 main.js loaded')
   );
-  await page.goto('http://127.0.0.1:4173', { waitUntil: 'domcontentloaded' });
+  await page.goto('http://127.0.0.1:4173/?ambox-test=1', { waitUntil: 'domcontentloaded' });
   await booted;
   return { page, pageErrors };
 }
@@ -35,12 +35,23 @@ try {
     await page.locator('#btn-close-settings').click();
     await page.locator('[data-tab="character"]').click();
     assert.equal(await page.locator('#tab-character').evaluate(el => !el.classList.contains('hidden')), true);
+    await page.locator('[data-tab="worlds"]').click();
+    await page.locator('.map-card[data-map="downtown"]').click();
     await page.locator('[data-tab="play"]').click();
     assert.equal(await page.locator('#tab-play').evaluate(el => !el.classList.contains('hidden')), true);
 
     await page.locator('#btn-solo').click();
     await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
     assert.equal(await page.locator('#menu').evaluate(el => el.classList.contains('hidden')), true);
+    assert.equal(await page.evaluate(() => window.__AMBOX_TEST__?.beginPedestrianWalk()), true, 'Downtown pedestrian walk phase should be available');
+    await page.waitForFunction(() => {
+      const state = window.__AMBOX_TEST__?.getPedestrianState();
+      return state?.phase === 'ped' && state.crossings.length === 4 &&
+        state.crossings.some(pedestrian => pedestrian.crossing && pedestrian.position > -7.4);
+    }, null, { timeout: 5000 });
+    const crossingState = await page.evaluate(() => window.__AMBOX_TEST__.getPedestrianState());
+    assert.equal(crossingState.crossings.length, 4, 'desktop Medium/High should create four crossing pedestrians');
+    assert.ok(crossingState.crossings.some(pedestrian => pedestrian.position > -7.4), 'pedestrians should move across the crosswalk');
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
