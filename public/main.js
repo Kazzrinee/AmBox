@@ -692,6 +692,8 @@ let downtownInteriorColliders = [];
 let downtownInteriorGroup = null;
 let downtownInteriorActive = false;
 let downtownInteriorReturn = null;
+let mapInteriorDoor = null;
+let mapInteriorName = 'interior';
 let downtownPedestrianWalkActive = false;
 let downtownTrafficSignal = null;
 let downtownSignalVisual = null;
@@ -1727,6 +1729,8 @@ function buildWorld() {
   downtownInteriorGroup = null;
   downtownInteriorActive = false;
   downtownInteriorReturn = null;
+  mapInteriorDoor = null;
+  mapInteriorName = 'interior';
   clearVehicleSurfaceEffects();
   ambientTraffic = null;
   ambientPedestrians = null;
@@ -1981,6 +1985,7 @@ function buildHillsideMap() {
     for (let bz = -160; bz <= 120; bz += 40) {
       const cx = bx + 20, cz = bz + 20;
       if (Math.hypot(cx, cz) < 20) continue;
+      if (cx === 20 && cz === 20) continue; // reserve enterable Hillside landmark
       if (rng() > 0.75 * worldConfig.density * (isTouchDevice ? 0.58 : 1)) continue;
 
       const w = 12 + rng() * 8;
@@ -1991,6 +1996,7 @@ function buildHillsideMap() {
     }
   }
   addInstancedBuildingBatches(buildings, textures, { roughness: 0.72, metalness: 0.06 }, true);
+  buildMapInteriorLandmark({ mapId: 'hillside', name: 'Hillside Corner Store', x: 20, z: 20, wallColor: 0xe4d8c4, trimColor: 0x76594a, signColor: 0xe66b4f, interiorColor: 0xd4bfa4 });
 
   // Pohon statis memakai dua draw call melalui InstancedMesh.
   addInstancedHillsideTrees(isTouchDevice ? 28 : 65);
@@ -2069,6 +2075,7 @@ function buildRailwayMap() {
       const cx = bx + 20, cz = bz + 20;
       if (Math.abs(cx) < 14 || Math.abs(cz - 26) < 14) continue;
       if (Math.hypot(cx, cz) < 20) continue;
+      if (cx === 20 && cz === 20) continue; // reserve enterable Railway landmark
       const w = 13 + rng() * 6;
       const d = 12 + rng() * 5;
       const h = 14 + rng() * 30;
@@ -2077,6 +2084,7 @@ function buildRailwayMap() {
     }
   }
   addInstancedBuildingBatches(buildings, textures, { roughness: 0.75, metalness: 0.06 });
+  buildMapInteriorLandmark({ mapId: 'railway', name: 'Railway Station Shop', x: 20, z: 20, wallColor: 0x9eabb8, trimColor: 0x3c4a57, signColor: 0xe3b34b, interiorColor: 0xb8a58b });
 
   // Tiang listrik statis digabung dalam satu batch.
   const poleGeometry = new THREE.CylinderGeometry(0.12, 0.16, 8.5, 6);
@@ -2749,8 +2757,36 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           && downtownInteriorColliders.some(bounds => bounds.minX === 302 && bounds.maxX === 307),
         reservedCafeLot: !downtownBuildingColliders.some(bounds => bounds.minX < 54 && bounds.maxX > 54 && bounds.minZ < 18 && bounds.maxZ > 18)
           || downtownBuildingColliders.some(bounds => bounds.minX === 46 && bounds.maxX === 62 && bounds.minZ === 10 && bounds.maxZ === 26),
+        doorConfigured: mapInteriorDoor?.mapId === 'downtown' && mapInteriorDoor.x === 54 && mapInteriorDoor.z === 8.8,
         finite: downtownInteriorColliders.every(bounds => [bounds.minX,bounds.maxX,bounds.minZ,bounds.maxZ].every(Number.isFinite))
       };
+    },
+    testMapInteriorAvailability() {
+      const door = mapInteriorDoor;
+      return {
+        mapId: worldConfig.mapId,
+        built: !!downtownInteriorGroup,
+        initiallyHidden: !!downtownInteriorGroup && !downtownInteriorGroup.visible,
+        doorMatchesMap: !!door && door.mapId === worldConfig.mapId,
+        doorFinite: !!door && Number.isFinite(door.x) && Number.isFinite(door.z),
+        colliderCount: downtownInteriorColliders.length,
+        colliderBoundsFinite: downtownInteriorColliders.length === 5 && downtownInteriorColliders.every(bounds =>
+          [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ].every(Number.isFinite)
+          && bounds.minX < bounds.maxX && bounds.minZ < bounds.maxZ
+        ),
+        name: mapInteriorName
+      };
+    },
+    testMapInteriorInteraction() {
+      if (!localRig || !downtownInteriorGroup || !mapInteriorDoor) return { works: false };
+      const original = localRig.root.position.clone();
+      localRig.root.position.set(mapInteriorDoor.x, 0, mapInteriorDoor.z);
+      const entered = toggleDowntownInterior();
+      const enteredState = entered && downtownInteriorActive && downtownInteriorGroup.visible;
+      const exited = toggleDowntownInterior();
+      const exitedState = exited && !downtownInteriorActive && !downtownInteriorGroup.visible;
+      localRig.root.position.copy(original);
+      return { works: enteredState && exitedState, enteredState, exitedState };
     },
     testDowntownBuildingCollision() {
       const sample = [
@@ -3704,6 +3740,84 @@ function buildDowntownCafe() {
   interior.visible = false;
   worldGroup.add(interior);
   downtownInteriorGroup = interior;
+  mapInteriorDoor = { mapId: 'downtown', x: 54, z: 8.8 };
+  mapInteriorName = 'Downtown Cafe';
+  downtownInteriorColliders = [
+    { minX: 292.5, maxX: 293.5, minZ: 294, maxZ: 306 },
+    { minX: 306.5, maxX: 307.5, minZ: 294, maxZ: 306 },
+    { minX: 293, maxX: 307, minZ: 305.5, maxZ: 306.5 },
+    { minX: 293, maxX: 298, minZ: 293.5, maxZ: 294.5 },
+    { minX: 302, maxX: 307, minZ: 293.5, maxZ: 294.5 }
+  ];
+}
+
+
+function buildMapInteriorLandmark(config) {
+  const { mapId, name, x, z, wallColor, trimColor, signColor, interiorColor } = config;
+  const exterior = new THREE.Group();
+  exterior.name = mapId + '-enterable-landmark-exterior';
+  const wall = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.82 });
+  const trim = new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.58, metalness: 0.2 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x7fb9c8, roughness: 0.2, metalness: 0.08, transparent: true, opacity: 0.48 });
+  const sign = new THREE.MeshStandardMaterial({ color: signColor, emissive: signColor, emissiveIntensity: 0.55, roughness: 0.35 });
+  const addExteriorBox = (w, h, d, material, px, py, pz) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(px, py, pz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    exterior.add(mesh);
+  };
+  addExteriorBox(16, 8, 0.8, wall, x, 4, z + 8);
+  addExteriorBox(0.8, 8, 16, wall, x - 8, 4, z);
+  addExteriorBox(0.8, 8, 16, wall, x + 8, 4, z);
+  addExteriorBox(5.4, 8, 0.8, wall, x - 5.3, 4, z - 8);
+  addExteriorBox(5.4, 8, 0.8, wall, x + 5.3, 4, z - 8);
+  addExteriorBox(5.2, 1.4, 0.8, wall, x, 7.3, z - 8);
+  addExteriorBox(16.8, 0.45, 16.8, trim, x, 8.2, z);
+  addExteriorBox(4.4, 0.25, 0.25, sign, x, 6.6, z - 8.45);
+  addExteriorBox(4.2, 2.6, 0.12, glass, x - 5.2, 3, z - 8.45);
+  addExteriorBox(4.2, 2.6, 0.12, glass, x + 5.2, 3, z - 8.45);
+  const exteriorLight = new THREE.PointLight(signColor, 1.2, 18);
+  exteriorLight.position.set(x, 6.5, z - 10);
+  exterior.add(exteriorLight);
+  worldGroup.add(exterior);
+
+  const interior = new THREE.Group();
+  interior.name = mapId + '-enterable-landmark-interior';
+  const floorMaterial = new THREE.MeshStandardMaterial({ color: interiorColor, roughness: 0.92 });
+  const innerWall = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.9 });
+  const wood = new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.74 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x3d4850, roughness: 0.48, metalness: 0.42 });
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(14, 0.3, 12), floorMaterial);
+  floor.position.set(300, -0.15, 300);
+  floor.receiveShadow = true;
+  interior.add(floor);
+  const addInteriorBox = (w, h, d, material, px, py, pz) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(px, py, pz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    interior.add(mesh);
+  };
+  addInteriorBox(14, 7, 0.35, innerWall, 300, 3.5, 306);
+  addInteriorBox(0.35, 7, 12, innerWall, 293, 3.5, 300);
+  addInteriorBox(0.35, 7, 12, innerWall, 307, 3.5, 300);
+  addInteriorBox(4.8, 7, 0.35, innerWall, 295.4, 3.5, 294);
+  addInteriorBox(4.8, 7, 0.35, innerWall, 304.6, 3.5, 294);
+  addInteriorBox(5.4, 0.42, 1.25, wood, 300, 1.05, 302.1);
+  addInteriorBox(5.4, 1.45, 0.42, wood, 300, 1.95, 303.05);
+  for (const [px, pz] of [[296.5,299],[303.5,299],[296.5,303],[303.5,303]]) {
+    addInteriorBox(0.16, 1.45, 0.16, metal, px, 0.72, pz);
+    addInteriorBox(1.45, 0.18, 1.45, wood, px, 1.5, pz);
+  }
+  const ceilingLight = new THREE.PointLight(0xffd29a, 2.2, 24);
+  ceilingLight.position.set(300, 6.2, 300);
+  interior.add(ceilingLight);
+  interior.visible = false;
+  worldGroup.add(interior);
+  downtownInteriorGroup = interior;
+  mapInteriorDoor = { mapId, x, z: z - 11.2 };
+  mapInteriorName = name;
   downtownInteriorColliders = [
     { minX: 292.5, maxX: 293.5, minZ: 294, maxZ: 306 },
     { minX: 306.5, maxX: 307.5, minZ: 294, maxZ: 306 },
@@ -3714,10 +3828,10 @@ function buildDowntownCafe() {
 }
 
 function getDowntownInteriorInteraction() {
-  if (worldConfig.mapId !== 'downtown' || !localRig || inVehicle) return false;
+  if (!mapInteriorDoor || worldConfig.mapId !== mapInteriorDoor.mapId || !localRig || inVehicle) return false;
   if (downtownInteriorActive) return true;
   const position = localRig.root.position;
-  return Math.hypot(position.x - 54, position.z - 8.8) <= 3.1;
+  return Math.hypot(position.x - mapInteriorDoor.x, position.z - mapInteriorDoor.z) <= 3.1;
 }
 
 function toggleDowntownInterior() {
@@ -3728,7 +3842,7 @@ function toggleDowntownInterior() {
     downtownInteriorGroup.visible = true;
     localRig.root.position.set(300, 0, 296);
     if (viewRoot) viewRoot.visible = false;
-    showToast('Downtown Cafe — interior');
+    showToast(mapInteriorName + ' — interior');
   } else {
     downtownInteriorActive = false;
     downtownInteriorGroup.visible = false;
@@ -3736,7 +3850,7 @@ function toggleDowntownInterior() {
     localRig.root.position.set(destination.x, destination.y, destination.z);
     downtownInteriorReturn = null;
     if (viewRoot) viewRoot.visible = true;
-    showToast('Kembali ke Downtown');
+    showToast('Keluar dari ' + mapInteriorName);
   }
   localPlayer.velocity.set(0, 0, 0);
   camera.position.set(localRig.root.position.x, 1.64, localRig.root.position.z);
@@ -5571,15 +5685,15 @@ function updateHUD() {
   if (hint) {
     if (isTouchDevice) {
       hint.textContent = downtownInteriorActive
-        ? 'Interior kafe | tombol KELUAR untuk kembali ke jalan'
-        : nearInterior ? 'Dekati pintu kafe | tekan MASUK'
+        ? 'Interior ' + mapInteriorName + ' | tombol KELUAR untuk kembali ke jalan'
+        : nearInterior ? 'Dekati pintu ' + mapInteriorName + ' | tekan MASUK'
         : inVehicle ? 'Joystick gas/setir | 🚗 keluar'
         : nearVehicle ? '🚗 naik mobil | 🔫 tembak | ✨ ability | ↻ reload'
         : 'Geser layar lihat | 🔫 tembak | ✨ ability | 🎯 ADS';
     } else {
       hint.textContent = downtownInteriorActive
-        ? 'Interior kafe | E keluar ke jalan | WASD bergerak'
-        : nearInterior ? 'E masuk ke interior kafe | WASD bergerak'
+        ? 'Interior ' + mapInteriorName + ' | E keluar ke jalan | WASD bergerak'
+        : nearInterior ? 'E masuk ke ' + mapInteriorName + ' | WASD bergerak'
         : inVehicle ? 'W/S gas/rem | A/D setir | F keluar | H klakson'
         : nearVehicle ? 'F masuk kendaraan | Klik tembak | Q ability | R reload | 1/2/3 senjata | B toko'
         : 'WASD gerak | Shift lari | Mouse lihat | Klik tembak | Q ability | R reload | F mobil | B toko';
