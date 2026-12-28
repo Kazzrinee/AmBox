@@ -1723,10 +1723,15 @@ function buildClouds() {
   }
 }
 
+function getRoadSurfaceMaterial(color = 0x2b2e35, theme = worldConfig.theme) {
+  if (color !== 0x2b2e35) {
+    return new THREE.MeshStandardMaterial({ color, roughness: 0.86 });
+  }
+  return theme === 'storm' ? shared.wetAsphalt : shared.asphalt;
+}
+
 function addRoadStrip(x, z, w, d, color = 0x2b2e35) {
-  const mat = color === 0x2b2e35
-    ? shared.asphalt
-    : new THREE.MeshStandardMaterial({ color, roughness: 0.86 });
+  const mat = getRoadSurfaceMaterial(color);
   const r = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), mat);
   r.position.set(x, 0.07, z);
   r.receiveShadow = true;
@@ -2581,6 +2586,13 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         repeatWrapping: textures.every(texture => texture.wrapS === THREE.RepeatWrapping && texture.wrapT === THREE.RepeatWrapping),
         wetPhysical: shared.wetAsphalt.isMeshPhysicalMaterial === true,
         glassTransparent: shared.glass.transparent === true
+      };
+    },
+    testRoadSurfaceMaterialSelection() {
+      return {
+        stormUsesWet: getRoadSurfaceMaterial(0x2b2e35, 'storm') === shared.wetAsphalt,
+        dryUsesAsphalt: getRoadSurfaceMaterial(0x2b2e35, 'day') === shared.asphalt,
+        nightUsesAsphalt: getRoadSurfaceMaterial(0x2b2e35, 'night') === shared.asphalt
       };
     },
     beginPedestrianWalk() {
