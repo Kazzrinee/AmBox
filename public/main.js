@@ -1005,8 +1005,13 @@ function subscribeToFriendsPresence() {
 }
 
 function loadAccounts() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.ACCOUNTS) || '{}'); }
-  catch { return {}; }
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEYS.ACCOUNTS) || '{}');
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return Object.create(null);
+    return Object.assign(Object.create(null), stored);
+  } catch {
+    return Object.create(null);
+  }
 }
 function saveAccounts(obj) {
   localStorage.setItem(STORAGE_KEYS.ACCOUNTS, JSON.stringify(obj));
@@ -3184,6 +3189,21 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         passwordStored: !!stored && Object.prototype.hasOwnProperty.call(stored, 'password'),
         tokenStored: stored?.sessionToken === testToken
       };
+    },
+    testAccountStorePrototypeSafety() {
+      const previousStorage = localStorage.getItem(STORAGE_KEYS.ACCOUNTS);
+      const accounts = loadAccounts();
+      Object.defineProperty(accounts, '__proto__', {
+        value: { username: '__proto__' }, enumerable: true, configurable: true, writable: true
+      });
+      saveAccounts(accounts);
+      const restored = loadAccounts();
+      const safe = Object.prototype.hasOwnProperty.call(restored, '__proto__')
+        && restored['__proto__']?.username === '__proto__'
+        && Object.getPrototypeOf(restored) === null;
+      if (previousStorage === null) localStorage.removeItem(STORAGE_KEYS.ACCOUNTS);
+      else localStorage.setItem(STORAGE_KEYS.ACCOUNTS, previousStorage);
+      return safe;
     },
     getRoomChatUiState() {
       return {
