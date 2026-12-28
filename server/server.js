@@ -163,7 +163,7 @@ function loadData() {
       }
       profiles = Object.assign(Object.create(null), loadedProfiles);
     }
-  } catch { profiles = {}; }
+  } catch { profiles = Object.create(null); }
 }
 
 function saveWorlds() {
@@ -341,7 +341,7 @@ io.on('connection', (socket) => {
   }
   function emitProfile(key, eventName) { socket.emit(eventName || 'profileLoaded', publicProfile(profiles[key])); broadcastPresence(); }
   on('authenticateProfile', ({ username, password, code } = {}) => {
-    const uname = String(username || '').trim().slice(0, 14);
+    const uname = String(username || '').trim();
     const pass = String(password || '');
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
     if (pass.length < 3 || pass.length > 128) return socket.emit('profileError', 'Password tidak valid');
@@ -358,7 +358,7 @@ io.on('connection', (socket) => {
     attachProfile(key, profile); saveProfiles(); emitProfile(key, 'profileLoaded');
   });
   on('registerProfile', ({ username, password, code } = {}) => {
-    const uname = String(username || '').trim().slice(0, 14); const pass = String(password || '');
+    const uname = String(username || '').trim(); const pass = String(password || '');
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
     if (pass.length < 3 || pass.length > 128) return socket.emit('profileError', 'Password tidak valid');
     const key = uname.toLowerCase(); if (hasProfile(key)) return socket.emit('profileError', 'Username sudah dipakai');
@@ -375,7 +375,7 @@ io.on('connection', (socket) => {
     const key = uname.toLowerCase();
     const profile = hasProfile(key) ? profiles[key] : null;
     if (!profile || !verifyPassword(pass, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Akun atau password salah');
-    if (!String(profile.password || '').startsWith('scrypt:')) profile.password = hashPassword(password);
+    if (!String(profile.password || '').startsWith('scrypt:')) profile.password = hashPassword(pass);
     delete profile.passwordHash; attachProfile(key, profile); saveProfiles(); emitProfile(key, 'profileLoaded');
   });
   on('fetchProfile', ({ username } = {}) => {
