@@ -190,7 +190,7 @@ try {
     username: 'sessiontest',
     sessionToken: sessionProfile.sessionToken
   });
-  assert.match(await revokedSession, /Sesi berakhir ou tidak valid|Sesi berakhir atau tidak valid/,
+  assert.match(await revokedSession, /Sesi berakhir atau tidak valid/,
     'a logged-out token must not restore the account');
 
   const created = once(host, 'worldCreated');
