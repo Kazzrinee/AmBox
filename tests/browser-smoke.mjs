@@ -424,6 +424,14 @@ try {
     const interaction = await page.evaluate(() => window.__AMBOX_TEST__.testMapInteriorInteraction());
     assert.equal(interaction.works, true, mapId + ' should support entering and exiting its interior');
     assert.deepEqual(pageErrors, [], mapId + ' should not produce uncaught page errors');
+    const livingCity = await page.evaluate(() => window.__AMBOX_TEST__.testLivingCityMapSystems());
+    assert.equal(livingCity.mapId, mapId, mapId + ' should report its active living-city profile');
+    assert.ok(livingCity.trafficCount > 0, mapId + ' should have ambient traffic');
+    assert.ok(livingCity.pedestrianCount > 0, mapId + ' should have ambient pedestrians');
+    assert.equal(livingCity.trafficFinite, true, mapId + ' traffic state should remain finite');
+    assert.equal(livingCity.pedestrianFinite, true, mapId + ' pedestrian state should remain finite');
+    assert.equal(livingCity.signalControlled, false, mapId + ' should not inherit Downtown-only traffic signals');
+    assert.equal(livingCity.railwayTrafficAvoidsTracks, true, mapId + ' traffic should stay off the railway tracks');
     await page.close();
   }
 
