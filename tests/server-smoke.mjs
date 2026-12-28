@@ -235,6 +235,11 @@ try {
   assert.equal(watchedStatus.code, inviteeProfile.code);
   assert.equal(watchedStatus.online, true, 'friend presence should be delivered to an authenticated watcher');
   assert.equal(watchedStatus.roomCode, null, 'friend presence should not invent a room before the friend joins one');
+  const remainingSessionOnline = once(guest, 'friendStatus');
+  guest.emit('watchFriend', { code: sessionProfile.code });
+  const remainingSessionStatus = await remainingSessionOnline;
+  assert.equal(remainingSessionStatus.online, true,
+    'logging out one device session must not hide another active session for the same account');
 
   const friendInvite = once(guest, 'friendInvite');
   host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
