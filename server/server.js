@@ -547,7 +547,7 @@ io.on('connection', (socket) => {
       pvp: cfg.pvp !== false,
       cops: cfg.cops !== false,
       ragdoll: cfg.ragdoll !== false,
-      mode: ['free', 'storyline', 'sandbox'].includes(cfg.mode) ? cfg.mode : 'free',
+      mode: ['free', 'storyline', 'sandbox', 'explore'].includes(cfg.mode) ? cfg.mode : 'free',
       maxPlayers: Math.min(32, Math.max(2, Number(cfg.maxPlayers) || 16)),
       creator: me?.name || 'Host',
       creatorAccountKey: me?.accountKey || null,
@@ -584,7 +584,7 @@ io.on('connection', (socket) => {
       pvp: cfg.pvp !== false,
       cops: cfg.cops !== false,
       ragdoll: cfg.ragdoll !== false,
-      mode: ['free', 'storyline', 'sandbox'].includes(cfg.mode) ? cfg.mode : worlds[c].mode,
+      mode: ['free', 'storyline', 'sandbox', 'explore'].includes(cfg.mode) ? cfg.mode : worlds[c].mode,
       maxPlayers: Math.min(32, Math.max(2, Number(cfg.maxPlayers) || worlds[c].maxPlayers)),
       savedAt: Date.now()
     };
