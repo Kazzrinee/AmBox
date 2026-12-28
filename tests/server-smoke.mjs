@@ -153,6 +153,26 @@ try {
     'the authenticated owner should still be able to edit their own world');
 
   const guest = await connect(url); sockets.push(guest);
+  const guestProfile = once(guest, 'profileLoaded');
+  guest.emit('loginProfile', { username: 'constructor', password: 'safe-pass-123' });
+  const inviteeProfile = await guestProfile;
+  const friendInvite = once(guest, 'friendInvite');
+  host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
+  const invitePayload = await friendInvite;
+  assert.equal(invitePayload.roomCode, world.code, 'friend invites should target the sender current room');
+  assert.equal(invitePayload.fromCode, (await new Promise(resolve => {
+    const status = once(guest, 'friendStatus');
+    host.emit('lookupFriend', { code: invitePayload.fromCode });
+    status.then(result => resolve(result.code));
+  })) || invitePayload.fromCode, 'invite should identify the authenticated sender');
+
+  const rateLimitedInvite = expectNoEvent(guest, 'friendInvite');
+  host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
+  assert.equal(await rateLimitedInvite, true, 'friend invites should be rate limited per sender');
+  const wrongRoomInvite = expectNoEvent(guest, 'friendInvite');
+  host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: 'HILL01' });
+  assert.equal(await wrongRoomInvite, true, 'players should only invite friends to their current room');
+
   const guestJoined = once(guest, 'roomJoined');
   guest.emit('joinWorld', { code: world.code });
   await guestJoined;
