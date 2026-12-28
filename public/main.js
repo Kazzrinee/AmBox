@@ -2938,6 +2938,28 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         (first.minZ + first.maxZ) / 2,
         0.7
       );
+      const midX = first ? (first.minX + first.maxX) / 2 : 0;
+      const midZ = first ? (first.minZ + first.maxZ) / 2 : 0;
+      const approaches = first ? [
+        { startX: first.minX - 3, startZ: midZ, endX: first.maxX + 3, endZ: midZ, axis: 'x', limit: first.minX, direction: 1 },
+        { startX: first.maxX + 3, startZ: midZ, endX: first.minX - 3, endZ: midZ, axis: 'x', limit: first.maxX, direction: -1 },
+        { startX: midX, startZ: first.minZ - 3, endX: midX, endZ: first.maxZ + 3, axis: 'z', limit: first.minZ, direction: 1 },
+        { startX: midX, startZ: first.maxZ + 3, endX: midX, endZ: first.minZ - 3, axis: 'z', limit: first.maxZ, direction: -1 }
+      ] : [];
+      const approach = approaches.find(candidate =>
+        !isDowntownBuildingCollision(candidate.startX, candidate.startZ, 0.7)
+      );
+      const sweptPosition = approach ? { x: approach.startX, z: approach.startZ } : null;
+      const sweptResult = approach
+        ? resolveBuildingCollisionMovement(sweptPosition, approach.endX, approach.endZ, 0.7)
+        : null;
+      const sweptCoordinate = approach && sweptPosition ? sweptPosition[approach.axis] : null;
+      const sweptDidNotPassCollider = !!approach && !!sweptResult?.collided
+        && (approach.direction > 0
+          ? sweptCoordinate <= approach.limit + 0.1
+          : sweptCoordinate >= approach.limit - 0.1);
+      const sweptCameraClear = !!sweptPosition
+        && !isDowntownBuildingCollision(sweptPosition.x, sweptPosition.z, 0.2);
       return {
         mapId: worldConfig.mapId,
         count: colliders.length,
@@ -2946,6 +2968,9 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           && bounds.minX < bounds.maxX && bounds.minZ < bounds.maxZ
         ),
         centerBlocked,
+        sweptStartClear: !!approach,
+        sweptMovementBlocked: sweptDidNotPassCollider,
+        sweptCameraClear,
         spawnClear: !isDowntownBuildingCollision(0, 0, 0.7)
       };
     },
