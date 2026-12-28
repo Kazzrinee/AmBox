@@ -78,6 +78,14 @@ try {
       'grass should increase rolling resistance compared with asphalt');
     assert.ok(surfaceHandling.railTraction < surfaceHandling.asphaltTraction,
       'rail crossing should provide less traction than asphalt');
+    const surfaceFx = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleSurfaceFX());
+    assert.equal(surfaceFx.grass, 'dust');
+    assert.equal(surfaceFx.gravel, 'dust');
+    assert.equal(surfaceFx.rail, 'spark');
+    assert.equal(surfaceFx.asphaltCorner, 'skid');
+    assert.equal(surfaceFx.slowAsphalt, 'none');
+    assert.ok(surfaceFx.limits.particles <= 40 && surfaceFx.limits.tireMarks <= 64,
+      'surface visual effects should stay within bounded particle and tire-mark pools');
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
