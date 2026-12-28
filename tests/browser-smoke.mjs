@@ -221,6 +221,12 @@ try {
     assert.equal(shadowProfiles.highDesktop.mapSize, 2048, 'desktop High should use a 2048px shadow map');
     assert.equal(shadowProfiles.highDesktop.coverage, 140, 'desktop High should cover a wider world area');
     assert.equal(shadowProfiles.highTouch.enabled, false, 'touch devices should keep dynamic shadows disabled');
+    const atmosphereLayers = await page.evaluate(() => window.__AMBOX_TEST__.testAtmosphereVisualLayers());
+    assert.equal(atmosphereLayers.desktopActive, true, 'desktop should build the advanced atmosphere group');
+    assert.equal(atmosphereLayers.skyDome, true, 'desktop atmosphere should include the sky dome');
+    assert.equal(atmosphereLayers.lowerCloud, true, 'desktop atmosphere should include the lower cloud sheet');
+    assert.equal(atmosphereLayers.upperCloud, true, 'desktop atmosphere should include the upper cloud sheet');
+    assert.equal(atmosphereLayers.cloudLayers >= 3, true, 'both cloud sheets and the light shaft should update over time');
 
     const dynamicWorldProfile = await page.evaluate(() => window.__AMBOX_TEST__.testDynamicWorldProfile());
     assert.equal(dynamicWorldProfile.frozen, true, 'dynamic world lighting profiles should be immutable and shared');
