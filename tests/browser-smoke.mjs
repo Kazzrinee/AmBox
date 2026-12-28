@@ -222,7 +222,7 @@ try {
     assert.equal(shadowProfiles.highDesktop.coverage, 140, 'desktop High should cover a wider world area');
     assert.equal(shadowProfiles.highTouch.enabled, false, 'touch devices should keep dynamic shadows disabled');
     const downtownSidewalks = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownSidewalkLayout());
-    assert.equal(downtownSidewalks.count, 80, 'downtown should build a bounded sidewalk grid around both main streets');
+    assert.equal(downtownSidewalks.count, 160, 'downtown should build a bounded sidewalk grid around both main streets');
     assert.equal(downtownSidewalks.hasNorthSouth, true, 'downtown sidewalks should cover the north-south street');
     assert.equal(downtownSidewalks.hasEastWest, true, 'downtown sidewalks should cover the east-west street');
     assert.equal(downtownSidewalks.finite, true, 'sidewalk transforms should remain finite');
