@@ -98,9 +98,18 @@ See [AMBOX_MENU_MODES_GUIDE.md](AMBOX_MENU_MODES_GUIDE.md) for the user-facing f
 - Automated backend coverage includes room isolation, history delivery, message size/cooldown, unauthenticated sends, targeted friend presence, and offline notifications. Browser coverage verifies literal-text rendering against HTML-like payloads.
 - Abuse reporting and staffed moderation are not implemented yet; local mute is a user-side hiding control, not a server ban or report workflow.
 
+## Account session and profile persistence update
+
+- New account registrations and logins receive a cryptographically random, 256-bit session token. The server stores only its SHA-256 digest, with a 30-day expiry and a bounded maximum of five sessions per profile.
+- Reconnects restore the authenticated profile with the session token; logout removes that token from the server profile. A revoked or expired token cannot resume the account.
+- Client profile storage no longer writes passwords into the current-user record. Existing legacy local accounts can be migrated once when the user reconnects and the server verifies the prior password; the matching local password cache is then removed.
+- New registrations and ordinary logins require a live backend connection and are server-authoritative. The local profile record remains a convenience cache, not proof of identity.
+- Profile save failures are surfaced to the client and in-memory changes are rolled back rather than returning a false success.
+- Backend integration coverage verifies token issuance, digest-only persistence, reconnect, save authorization, and logout revocation.
+- Existing local progress keys (discovery, missions, and driving records) remain browser-local. This update does not claim that those records are synchronized to the account.
+
 ## Immediate next implementation slice
 
-1. Complete multiplayer integration tests and release hardening.
-2. Verify room membership and reconnect behavior with two real browser sessions.
-3. Audit account session lifecycle and profile save synchronization.
-4. Continue camera/vehicle feel and world interaction work after the online session baseline is stable.
+1. Verify account resume and logout across two independent browser sessions in production.
+2. Complete end-to-end multiplayer integration tests with two real devices.
+3. Continue camera/vehicle feel, configurable controls, and world interaction work after the account baseline is stable.
