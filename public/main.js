@@ -729,6 +729,9 @@ let minimapCtx;
 let audioCtx;
 let viewRoot, muzzleFlashMesh, muzzleLight, viewMag, gunGroup;
 let worldGroup;
+let downtownSpatialChunks = [];
+let downtownChunkSourceBuildings = [];
+let downtownChunkVisibilityCheckAt = 0;
 let sunLight, hemiLight;
 let lightningTimer = 0;
 let dynamicWorldTime = 8.5;
@@ -1717,6 +1720,9 @@ function buildWorld() {
   if (!worldGroup) return;
   clearVehicleSurfaceEffects();
   ambientTraffic = null;
+  downtownSpatialChunks = [];
+  downtownChunkSourceBuildings = [];
+  downtownChunkVisibilityCheckAt = 0;
   ambientPedestrians = null;
   ambientCrossingPedestrians = null;
   downtownPedestrianWalkActive = false;
@@ -2041,6 +2047,152 @@ function buildRailwayMap() {
   poles.count = poleIndex;
   poles.instanceMatrix.needsUpdate = true;
   worldGroup.add(poles);
+}
+
+const DOWNTOWN_CHUNK_SIZE = 100;
+const DOWNTOWN_CHUNK_WORLD_MIN = -200;
+
+function getDowntownChunkCoordinates(x, z) {
+  return {
+    x: clamp(Math.floor((x - DOWNTOWN_CHUNK_WORLD_MIN) / DOWNTOWN_CHUNK_SIZE), 0, 3),
+    z: clamp(Math.floor((z - DOWNTOWN_CHUNK_WORLD_MIN) / DOWNTOWN_CHUNK_SIZE), 0, 3)
+  };
+}
+
+function getDowntownSpatialChunkLayout(buildings, signs = []) {
+  const chunks = new Map();
+  const ensureChunk = (x, z) => {
+    const coordinates = getDowntownChunkCoordinates(x, z);
+    const id = coordinates.x + ':' + coordinates.z;
+    if (!chunks.has(id)) {
+      chunks.set(id, {
+        id,
+        x: coordinates.x,
+        z: coordinates.z,
+        centerX: DOWNTOWN_CHUNK_WORLD_MIN + coordinates.x * DOWNTOWN_CHUNK_SIZE + DOWNTOWN_CHUNK_SIZE / 2,
+        centerZ: DOWNTOWN_CHUNK_WORLD_MIN + coordinates.z * DOWNTOWN_CHUNK_SIZE + DOWNTOWN_CHUNK_SIZE / 2,
+        buildings: [],
+        signs: []
+      });
+    }
+    return chunks.get(id);
+  };
+
+  for (const building of buildings) ensureChunk(building.x, building.z).buildings.push(building);
+  for (const sign of signs) ensureChunk(sign.x, sign.z).signs.push(sign);
+  return [...chunks.values()].sort((a, b) => a.z - b.z || a.x - b.x);
+}
+
+function isDowntownChunkWithinRange(distanceSquared, currentlyVisible, enterDistance, exitDistance) {
+  const limit = currentlyVisible ? exitDistance : enterDistance;
+  return distanceSquared <= limit * limit;
+}
+
+function buildDowntownSpatialChunks(buildings, textures, signs) {
+  downtownChunkSourceBuildings = buildings.map(building => ({ ...building }));
+  const layout = getDowntownSpatialChunkLayout(buildings, signs);
+  downtownSpatialChunks = [];
+  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  const transform = new THREE.Object3D();
+  const usedTextures = new Set();
+
+  for (const descriptor of layout) {
+    const group = new THREE.Group();
+    group.name = 'downtown-chunk-' + descriptor.id;
+    const byTexture = textures.map(() => []);
+    for (const building of descriptor.buildings) {
+      byTexture[building.textureIndex].push(building);
+      usedTextures.add(building.textureIndex);
+    }
+
+    byTexture.forEach((items, textureIndex) => {
+      if (!items.length) return;
+      const material = new THREE.MeshStandardMaterial({
+        map: textures[textureIndex],
+        roughness: 0.65,
+        metalness: 0.15,
+        emissive: 0x0a1424,
+        emissiveIntensity: 0.5
+      });
+      const batch = new THREE.InstancedMesh(geometry, material, items.length);
+      batch.name = 'downtown-buildings-' + descriptor.id + '-' + textureIndex;
+      items.forEach((building, index) => {
+        transform.position.set(building.x, building.h / 2, building.z);
+        transform.rotation.set(0, 0, 0);
+        transform.scale.set(building.w, building.h, building.d);
+        transform.updateMatrix();
+        batch.setMatrixAt(index, transform.matrix);
+      });
+      batch.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      batch.instanceMatrix.needsUpdate = true;
+      batch.castShadow = true;
+      batch.receiveShadow = true;
+      batch.computeBoundingSphere();
+      group.add(batch);
+    });
+
+    for (const color of [0x00e5ff, 0xff3b7a]) {
+      const items = descriptor.signs.filter(sign => sign.color === color);
+      if (!items.length) continue;
+      const batch = new THREE.InstancedMesh(
+        geometry,
+        new THREE.MeshBasicMaterial({ color }),
+        items.length
+      );
+      batch.name = 'downtown-signs-' + descriptor.id;
+      items.forEach((sign, index) => {
+        transform.position.set(sign.x, sign.y, sign.z);
+        transform.rotation.set(0, 0, 0);
+        transform.scale.set(sign.w, 0.6, 0.3);
+        transform.updateMatrix();
+        batch.setMatrixAt(index, transform.matrix);
+      });
+      batch.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      batch.instanceMatrix.needsUpdate = true;
+      batch.computeBoundingSphere();
+      group.add(batch);
+    }
+
+    group.visible = false;
+    worldGroup.add(group);
+    downtownSpatialChunks.push({
+      id: descriptor.id,
+      centerX: descriptor.centerX,
+      centerZ: descriptor.centerZ,
+      buildingCount: descriptor.buildings.length,
+      signCount: descriptor.signs.length,
+      group
+    });
+  }
+
+  textures.forEach((texture, index) => {
+    if (!usedTextures.has(index)) texture.dispose();
+  });
+  updateDowntownSpatialChunkVisibility(true);
+  return { chunks: downtownSpatialChunks.length, buildings: buildings.length };
+}
+
+function updateDowntownSpatialChunkVisibility(force = false) {
+  if (!downtownSpatialChunks.length || !camera) return;
+  const now = performance.now();
+  if (!force && now - downtownChunkVisibilityCheckAt < 200) return;
+  downtownChunkVisibilityCheckAt = now;
+  const enterDistance = isTouchDevice ? 132 : 172;
+  const exitDistance = isTouchDevice ? 150 : 190;
+  const cameraX = camera.position.x;
+  const cameraZ = camera.position.z;
+
+  for (const chunk of downtownSpatialChunks) {
+    const dx = chunk.centerX - cameraX;
+    const dz = chunk.centerZ - cameraZ;
+    const distanceSquared = dx * dx + dz * dz;
+    chunk.group.visible = isDowntownChunkWithinRange(
+      distanceSquared,
+      chunk.group.visible,
+      enterDistance,
+      exitDistance
+    );
+  }
 }
 
 function addInstancedNeonSigns(signs) {
@@ -2659,6 +2811,25 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         mediumDesktop: getShadowQualityProfile('medium', false),
         highDesktop: getShadowQualityProfile('high', false),
         highTouch: getShadowQualityProfile('high', true)
+      };
+    },
+    testDowntownSpatialChunks() {
+      const layout = getDowntownSpatialChunkLayout(downtownChunkSourceBuildings);
+      const repeated = getDowntownSpatialChunkLayout(downtownChunkSourceBuildings);
+      const ids = layout.map(chunk => chunk.id);
+      const repeatedIds = repeated.map(chunk => chunk.id);
+      return {
+        count: layout.length,
+        builtCount: downtownSpatialChunks.length,
+        stableIds: JSON.stringify(ids) === JSON.stringify(repeatedIds),
+        uniqueIds: new Set(ids).size === ids.length,
+        bounded: layout.every(chunk => chunk.x >= 0 && chunk.x <= 3 && chunk.z >= 0 && chunk.z <= 3),
+        finiteCenters: layout.every(chunk => Number.isFinite(chunk.centerX) && Number.isFinite(chunk.centerZ)),
+        buildingCount: layout.reduce((total, chunk) => total + chunk.buildings.length, 0),
+        visibilityHysteresis: isDowntownChunkWithinRange(160 * 160, false, 172, 190)
+          && isDowntownChunkWithinRange(180 * 180, true, 172, 190)
+          && !isDowntownChunkWithinRange(195 * 195, true, 172, 190),
+        groupsNamed: downtownSpatialChunks.every(chunk => chunk.group.name === 'downtown-chunk-' + chunk.id)
       };
     },
     testDowntownAlleyNetwork() {
@@ -3538,13 +3709,7 @@ function buildDowntownMap() {
       }
     }
   }
-  addInstancedBuildingBatches(buildings, textures, {
-    roughness: 0.65,
-    metalness: 0.15,
-    emissive: 0x0a1424,
-    emissiveIntensity: 0.5
-  });
-  addInstancedNeonSigns(neonSigns);
+  buildDowntownSpatialChunks(buildings, textures, neonSigns);
   buildDowntownStreetlights();
 }
 
@@ -6206,6 +6371,7 @@ function animate() {
 
   if (inVehicle) updateVehicle(dt);
   else { updatePlayer(dt); nearVehicle = findNearVehicle(); }
+  updateDowntownSpatialChunkVisibility();
 
   updateAmbientTraffic(dt);
   updateDowntownPedestrians(dt);
