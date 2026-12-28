@@ -188,7 +188,7 @@ try {
   host.emit('sendRoomMessage', { text: 'Welcome to this room' });
   const firstMessage = await firstHostChat;
   assert.equal(firstMessage.text, 'Welcome to this room');
-  assert.equal(firstMessage.senderCode, 'AMB-LEGACY',
+  assert.match(firstMessage.senderCode, /^AMB-[A-Z0-9]{4}$/,
     'room messages should carry the authenticated sender code for local mute controls');
 
   const guestHistory = once(guest, 'roomChatHistory');
