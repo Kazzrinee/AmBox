@@ -3518,6 +3518,15 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       if (discoveryMarkers[0]) discoveryMarkers[0].visible = !previous.includes(0);
       return { first, duplicateRejected, persisted, restored: discoveries[mapId].length === previous.length };
     },
+    testReconnectRoomSelection() {
+      return {
+        activeRoom: getReconnectRoomCode(true, 'online', { code: 'ab12cd' }),
+        inactiveGame: getReconnectRoomCode(false, 'online', { code: 'AB12CD' }),
+        localMode: getReconnectRoomCode(true, 'local', { code: 'AB12CD' }),
+        invalidCode: getReconnectRoomCode(true, 'online', { code: 'ROOM-TOO-LONG' }),
+        missingRoom: getReconnectRoomCode(true, 'online', null)
+      };
+    },
     testMissionProgressPersistence() {
       const mapId = worldConfig.mapId;
       const modeId = worldConfig.mode;
@@ -7625,6 +7634,12 @@ function drawMinimap() {
 }
 
 // ================= MULTIPLAYER =================
+function getReconnectRoomCode(gameStartedState, gameMode, roomInfo) {
+  if (!gameStartedState || gameMode !== 'online' || typeof roomInfo?.code !== 'string') return null;
+  const code = roomInfo.code.trim().toUpperCase();
+  return /^[A-Z0-9]{6}$/.test(code) ? code : null;
+}
+
 async function connectSocket() {
   const statusEl = $('menu-status');
   if (socket && socket.connected) return socket;
@@ -7669,6 +7684,8 @@ async function connectSocket() {
       }
       socket.emit('setCharacter', { character: selectedCharacter });
       socket.emit('setCarModel', { carModel: selectedCar });
+      const reconnectRoomCode = getReconnectRoomCode(gameStarted, mode, currentRoomInfo);
+      if (reconnectRoomCode) socket.emit('joinWorld', { code: reconnectRoomCode });
       friendsList.forEach(f => {
         socket.emit('lookupFriend', { code: f.code });
         socket.emit('watchFriend', { code: f.code });
