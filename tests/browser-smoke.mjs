@@ -682,6 +682,14 @@ try {
     assert.equal(discoveryPersistence.persisted, true, mapId + ' should persist discovery progress locally');
     assert.equal(discoveryPersistence.restored, true, mapId + ' discovery test should restore prior saved progress');
     assert.equal(await page.locator('#discovery-bar').isVisible(), true, mapId + ' should show the exploration counter');
+    const missionProgress = await page.evaluate(() => window.__AMBOX_TEST__.testMissionProgressPersistence());
+    assert.equal(missionProgress.first, true, mapId + ' should record a newly completed mission');
+    assert.equal(missionProgress.duplicateRejected, true, mapId + ' should reject duplicate mission completion');
+    assert.equal(missionProgress.persisted, true, mapId + ' should persist mission completion');
+    assert.equal(missionProgress.nextIndex, 1, mapId + ' should resume at the first incomplete mission');
+    assert.equal(missionProgress.isolatedByMap, true, mapId + ' mission progress should be isolated by map');
+    assert.equal(missionProgress.invalidRejected, true, mapId + ' should reject unknown mission IDs');
+    assert.equal(missionProgress.restored, true, mapId + ' mission persistence test should restore previous progress');
     const ambientEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
     assert.equal(ambientEvent.built, true, mapId + ' should build its ambient event');
     assert.equal(ambientEvent.mapId, mapId);
