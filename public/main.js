@@ -6716,7 +6716,7 @@ function setupTouchControls() {
     updateJoy(e.clientX, e.clientY);
   });
   const resetJoy = e => {
-    if (e.pointerId !== joyId) return;
+    if (e.pointerId !== touchJoystickPointerId) return;
     touchJoystickPointerId = null; joyVec.x = 0; joyVec.y = 0;
     joyKnob.style.transform = 'translate(-50%, -50%)';
   };
