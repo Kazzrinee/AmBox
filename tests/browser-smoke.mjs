@@ -167,6 +167,16 @@ try {
       'vehicle should not cross a building wall');
     assert.equal(vehicleBuilding.finite, true,
       'vehicle building collision should keep finite coordinates');
+    const downtownVehicleLighting = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleLighting());
+    assert.ok(downtownVehicleLighting.vehicleCount >= 3, 'Downtown should create all player vehicle models');
+    assert.equal(downtownVehicleLighting.cockpitAssetsPresent, true, 'Downtown vehicles should include driver cockpits');
+    assert.equal(downtownVehicleLighting.lightAssetsPresent, true, 'Downtown vehicles should include all lamp assemblies');
+    assert.equal(downtownVehicleLighting.headlightMatchesTheme, true, 'Downtown headlight intensity should match night theme');
+    assert.ok(downtownVehicleLighting.nightAmount > 0.9, 'Downtown should use the night headlight profile');
+    assert.equal(downtownVehicleLighting.brakeLampBrightens, true, 'Downtown brake lamps should brighten under braking');
+    assert.equal(downtownVehicleLighting.reverseLampBrightens, true, 'Downtown reverse lamps should brighten while reversing');
+    assert.equal(await page.evaluate(() => window.__AMBOX_TEST__.testVehicleCameraYaw()), true,
+      'Downtown vehicle camera should preserve world-facing direction across mode switches');
     assert.equal(vehicleBuilding.sweptWallDetected, true,
       'fast vehicle movement should detect a thin wall between frames');
     assert.equal(vehicleBuilding.vehicleDoesNotTunnel, true,
