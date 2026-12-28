@@ -230,6 +230,7 @@ try {
 
     const downtownInterior = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownInterior());
     assert.equal(downtownInterior.built, true, 'Downtown should build the enterable cafe interior');
+    assert.equal(downtownInterior.interactionWorks, true, 'player should be able to enter and exit the cafe');
     assert.equal(downtownInterior.initiallyHidden, true, 'cafe interior should remain hidden until entered');
     assert.equal(downtownInterior.colliderCount, 5, 'cafe interior should have bounded wall collision segments');
     assert.equal(downtownInterior.doorwayGap, true, 'cafe interior should retain a clear exit doorway');
