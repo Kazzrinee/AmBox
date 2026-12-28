@@ -165,6 +165,10 @@ try {
       'vehicle should not cross a building wall');
     assert.equal(vehicleBuilding.finite, true,
       'vehicle building collision should keep finite coordinates');
+    assert.equal(vehicleBuilding.sweptWallDetected, true,
+      'fast vehicle movement should detect a thin wall between frames');
+    assert.equal(vehicleBuilding.vehicleDoesNotTunnel, true,
+      'vehicle should remain outside a thin building wall at high speed');
     const playerBuilding = await page.evaluate(() => window.__AMBOX_TEST__.testPlayerBuildingCollision());
     assert.equal(playerBuilding.collisionDetected, true,
       'player movement should detect a thin wall between frames');
