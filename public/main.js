@@ -1893,14 +1893,14 @@ function addInstancedNeonSigns(signs) {
 }
 
 const DOWNTOWN_SIGNAL_PHASES = [
-  { axis: 'z', aspect: 'green', duration: 10 },
+  { axis: 'z', aspect: 'green', duration: 20 },
   { axis: 'z', aspect: 'yellow', duration: 2 },
-  { axis: 'all', aspect: 'red', duration: 1 },
-  { axis: 'x', aspect: 'green', duration: 10 },
+  { axis: 'all', aspect: 'red', duration: 2 },
+  { axis: 'x', aspect: 'green', duration: 20 },
   { axis: 'x', aspect: 'yellow', duration: 2 },
-  { axis: 'all', aspect: 'red', duration: 1 },
-  { axis: 'ped', aspect: 'walk', duration: 10 },
-  { axis: 'all', aspect: 'red', duration: 1 }
+  { axis: 'all', aspect: 'red', duration: 2 },
+  { axis: 'ped', aspect: 'walk', duration: 20 },
+  { axis: 'all', aspect: 'red', duration: 2 }
 ];
 
 function buildDowntownTrafficSignals() {
