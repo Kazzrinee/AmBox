@@ -6489,9 +6489,12 @@ function formatDrivingTrialTime(seconds) {
   const safeSeconds = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
   const totalCentiseconds = Math.round(safeSeconds * 100);
   const minutes = Math.floor(totalCentiseconds / 6000);
-  const remainingCentiseconds = totalCentiseconds % 6000;
-  const remainder = (remainingCentiseconds / 100).toFixed(2).padStart(5, '0');
-  return minutes > 0 ? minutes + ':' + remainder : remainder;
+  const secondsWithinMinute = Math.floor((totalCentiseconds % 6000) / 100);
+  const centiseconds = String(totalCentiseconds % 100).padStart(2, '0');
+  const secondsText = minutes > 0
+    ? String(secondsWithinMinute).padStart(2, '0') + '.' + centiseconds
+    : secondsWithinMinute + '.' + centiseconds;
+  return minutes > 0 ? minutes + ':' + secondsText : secondsText;
 }
 
 function advanceDrivingTrialCheckpoint(trial, playerX, playerZ) {
