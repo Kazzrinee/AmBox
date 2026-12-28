@@ -684,6 +684,7 @@ let currentMission = null;
 let missionMarkers = [];
 let activeDrivingTrial = null;
 let drivingTrialMarkers = [];
+let suppressDrivingTrialPersistenceForTest = false;
 const DRIVING_TRIAL_RECORDS_KEY = 'ambox_driving_trial_records_v1';
 const DRIVING_TRIAL_PROFILES = Object.freeze({
   hillside: Object.freeze({
@@ -3456,6 +3457,34 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         finalCheckpointCompletes: progression.checkpointIndex === progression.profile.checkpoints.length,
         timeFormats: formatDrivingTrialTime(65.34) === '1:05.34'
           && formatDrivingTrialTime(9.2) === '9.20'
+          && formatDrivingTrialTime(59.999) === '1:00.00'
+      };
+    },
+    testDrivingTrialEntryGate() {
+      const previousVehicle = inVehicle;
+      const previousTrial = activeDrivingTrial;
+      const previousMode = mode;
+      let offlineWithoutVehicleAccepted = false;
+      let onlineWithVehicleAccepted = false;
+      try {
+        clearDrivingTrialMarkers();
+        activeDrivingTrial = null;
+        inVehicle = null;
+        mode = 'local';
+        offlineWithoutVehicleAccepted = startDrivingTrial();
+        inVehicle = { group: { position: new THREE.Vector3(0, 0, 0) } };
+        mode = 'online';
+        onlineWithVehicleAccepted = startDrivingTrial();
+      } finally {
+        clearDrivingTrialMarkers();
+        activeDrivingTrial = previousTrial;
+        inVehicle = previousVehicle;
+        mode = previousMode;
+        updateHUD();
+      }
+      return {
+        requiresVehicle: !offlineWithoutVehicleAccepted,
+        offlineOnly: !onlineWithVehicleAccepted
       };
     },
     testDrivingTrialRun() {
@@ -3463,6 +3492,8 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const previousVehicle = inVehicle;
       const previousTrial = activeDrivingTrial;
       const previousMoney = money;
+      const previousMode = mode;
+      const previousSuppressPersistence = suppressDrivingTrialPersistenceForTest;
       const previousRecords = { ...drivingTrialRecords };
       const previousStorage = localStorage.getItem(DRIVING_TRIAL_RECORDS_KEY);
       const fakeVehicle = { group: { position: new THREE.Vector3(0, 0, 0) } };
@@ -3476,6 +3507,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         activeDrivingTrial = null;
         inVehicle = fakeVehicle;
         mode = 'local';
+        suppressDrivingTrialPersistenceForTest = true;
         started = startDrivingTrial();
         if (started) {
           for (const point of profile.checkpoints) {
@@ -3491,6 +3523,8 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         activeDrivingTrial = previousTrial;
         inVehicle = previousVehicle;
         money = previousMoney;
+        mode = previousMode;
+        suppressDrivingTrialPersistenceForTest = previousSuppressPersistence;
         drivingTrialRecords = previousRecords;
         try {
           if (previousStorage === null) localStorage.removeItem(DRIVING_TRIAL_RECORDS_KEY);
@@ -6453,8 +6487,10 @@ function getDrivingTrialProfile(mapId = worldConfig.mapId) {
 
 function formatDrivingTrialTime(seconds) {
   const safeSeconds = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
-  const minutes = Math.floor(safeSeconds / 60);
-  const remainder = (safeSeconds % 60).toFixed(2).padStart(5, '0');
+  const totalCentiseconds = Math.round(safeSeconds * 100);
+  const minutes = Math.floor(totalCentiseconds / 6000);
+  const remainingCentiseconds = totalCentiseconds % 6000;
+  const remainder = (remainingCentiseconds / 100).toFixed(2).padStart(5, '0');
   return minutes > 0 ? minutes + ':' + remainder : remainder;
 }
 
@@ -6559,7 +6595,7 @@ function completeDrivingTrial() {
   trial.bestTime = result.bestTime;
   clearDrivingTrialMarkers();
   money += trial.profile.reward;
-  saveUserProgress();
+  if (!suppressDrivingTrialPersistenceForTest) saveUserProgress();
   showToast(
     'Rute selesai: ' + formatDrivingTrialTime(trial.elapsed)
     + (result.isRecord ? ' — rekor baru' : '')
