@@ -228,6 +228,14 @@ try {
     assert.equal(downtownSidewalks.finite, true, 'sidewalk transforms should remain finite');
     assert.equal(downtownSidewalks.bounds, true, 'sidewalk segments should stay inside the district bounds');
 
+    const downtownPlaza = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownLandmarkPlaza());
+    assert.deepEqual(downtownPlaza.center, [30, 30], 'downtown landmark plaza should use its deterministic reserved location');
+    assert.equal(downtownPlaza.footprint, 18, 'downtown landmark plaza should stay within its planned footprint');
+    assert.equal(downtownPlaza.insideDistrict, true, 'downtown landmark plaza should stay inside district bounds');
+    assert.equal(downtownPlaza.clearOfMainRoads, true, 'downtown landmark plaza should not overlap the main roads');
+    assert.equal(downtownPlaza.benchCount, 4, 'downtown landmark plaza should include four seating positions');
+    assert.equal(downtownPlaza.finite, true, 'downtown landmark transforms should remain finite');
+
     const atmosphereLayers = await page.evaluate(() => window.__AMBOX_TEST__.testAtmosphereVisualLayers());
     assert.equal(atmosphereLayers.desktopActive, true, 'desktop should build the advanced atmosphere group');
     assert.equal(atmosphereLayers.skyDome, true, 'desktop atmosphere should include the sky dome');
