@@ -2359,7 +2359,16 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
           crossing: pedestrian.crossing
         }))
       };
-    }
+    },
+    testVehicleBraking() {
+      const forwardTest = { speed: -8, accel: 20, brake: 34, maxSpeed: 30 };
+      const reverseTest = { speed: 8, accel: 20, brake: 34, maxSpeed: 30 };
+      const forwardAfter = applyVehicleThrottle(forwardTest, 1, 0.1);
+      const reverseAfter = applyVehicleThrottle(reverseTest, -1, 0.1);
+      const reverseFromRest = { speed: 0, accel: 20, brake: 34, maxSpeed: 30 };
+      const reverseLaunch = applyVehicleThrottle(reverseFromRest, -1, 0.1);
+      return { forwardAfter, reverseAfter, reverseLaunch };
+    },
   };
 }
 
@@ -2867,6 +2876,20 @@ function exitVehicle() {
 const vehicleForwardScratch = new THREE.Vector3();
 const vehicleSeatOffsetScratch = new THREE.Vector3();
 
+function applyVehicleThrottle(v, throttle, dt) {
+  if (throttle > 0.05) {
+    if (v.speed < 0) v.speed = Math.min(0, v.speed + v.brake * dt * throttle);
+    else v.speed += v.accel * dt * throttle;
+  } else if (throttle < -0.05) {
+    if (v.speed > 0) v.speed = Math.max(0, v.speed + v.brake * dt * throttle);
+    else v.speed += v.accel * 0.62 * dt * throttle;
+  } else {
+    v.speed *= Math.pow(0.965, dt * 60);
+  }
+  v.speed = clamp(v.speed, -v.maxSpeed * 0.45, v.maxSpeed);
+  return v.speed;
+}
+
 function updateVehicle(dt) {
   const v = inVehicle;
   let fwd = joyVec.y;
@@ -2878,10 +2901,7 @@ function updateVehicle(dt) {
     else if (keys['a']) steerIn = -1;
   }
 
-  if (fwd > 0.05) v.speed += v.accel * dt * fwd;
-  else if (fwd < -0.05) v.speed += v.brake * dt * fwd;
-  else v.speed *= Math.pow(0.965, dt * 60);
-  v.speed = clamp(v.speed, -v.maxSpeed * 0.45, v.maxSpeed);
+  applyVehicleThrottle(v, fwd, dt);
 
   v.steer = THREE.MathUtils.lerp(v.steer, steerIn, Math.min(1, dt * 10));
 
