@@ -147,6 +147,10 @@ try {
   host.emit('createWorld', { name: 'Capacity Test', maxPlayers: 2 });
   const world = await created;
   await hostJoined;
+  const createCooldown = once(host, 'worldError');
+  host.emit('createWorld', { name: 'Spam World' });
+  assert.match(await createCooldown, /15 detik/i, 'world creation should have a per-player cooldown');
+
   const ownerUpdated = once(host, 'worldUpdated');
   host.emit('updateWorld', { code: world.code, name: 'Capacity Test Updated' });
   assert.equal((await ownerUpdated).name, 'Capacity Test Updated',
@@ -172,6 +176,9 @@ try {
   const guestJoined = once(guest, 'roomJoined');
   guest.emit('joinWorld', { code: world.code });
   await guestJoined;
+  const joinCooldown = once(guest, 'joinError');
+  guest.emit('joinWorld', { code: 'HILL01' });
+  assert.match(await joinCooldown, /tunggu/i, 'rapid room switching should be rate limited');
 
   const validMove = once(host, 'playerMove');
   guest.emit('move', { x: 5, y: 0, z: 0, yaw: 0, inVehicle: false, carModel: 'e30' });
