@@ -3703,9 +3703,9 @@ function buildDowntownCafe() {
 
 function getDowntownInteriorInteraction() {
   if (worldConfig.mapId !== 'downtown' || !localRig || inVehicle) return false;
+  if (downtownInteriorActive) return true;
   const position = localRig.root.position;
-  const target = downtownInteriorActive ? { x: 300, z: 295 } : { x: 54, z: 8.8 };
-  return Math.hypot(position.x - target.x, position.z - target.z) <= 3.1;
+  return Math.hypot(position.x - 54, position.z - 8.8) <= 3.1;
 }
 
 function toggleDowntownInterior() {
@@ -6421,7 +6421,7 @@ function initThree() {
       if (inVehicle) exitVehicle();
       else if (nearVehicle) enterVehicle(nearVehicle);
     }
-    if (k === 'e' && !inVehicle) toggleDowntownInterior();
+    if (k === 'e' && !e.repeat && !inVehicle) toggleDowntownInterior();
     if (k === 'r') startReload();
     if (k === 't') addWanted(1);
     if (k === 'h' && inVehicle) playSynth('horn');
