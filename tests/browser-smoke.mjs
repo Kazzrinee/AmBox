@@ -208,6 +208,11 @@ try {
     assert.equal(proceduralSurfaces.wetPhysical, true, 'wet asphalt should use a physical clearcoat material');
     assert.equal(proceduralSurfaces.glassTransparent, true, 'existing glass transparency should remain intact');
 
+    const roadSurfaceSelection = await page.evaluate(() => window.__AMBOX_TEST__.testRoadSurfaceMaterialSelection());
+    assert.equal(roadSurfaceSelection.stormUsesWet, true, 'storm roads should reuse the shared wet asphalt material');
+    assert.equal(roadSurfaceSelection.dryUsesAsphalt, true, 'day roads should retain the shared dry asphalt material');
+    assert.equal(roadSurfaceSelection.nightUsesAsphalt, true, 'night roads should retain the shared dry asphalt material');
+
     const dynamicWorldProfile = await page.evaluate(() => window.__AMBOX_TEST__.testDynamicWorldProfile());
     assert.equal(dynamicWorldProfile.frozen, true, 'dynamic world lighting profiles should be immutable and shared');
     assert.equal(dynamicWorldProfile.count, 7, 'dynamic world should retain all seven day/night keyframes');
