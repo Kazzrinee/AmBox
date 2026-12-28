@@ -688,6 +688,10 @@ let ambientTraffic = null;
 let ambientPedestrians = null;
 let ambientCrossingPedestrians = null;
 let downtownBuildingColliders = [];
+let downtownInteriorColliders = [];
+let downtownInteriorGroup = null;
+let downtownInteriorActive = false;
+let downtownInteriorReturn = null;
 let downtownPedestrianWalkActive = false;
 let downtownTrafficSignal = null;
 let downtownSignalVisual = null;
@@ -1719,6 +1723,10 @@ function disposeWorldObjectResources(root) {
 function buildWorld() {
   if (!worldGroup) return;
   downtownBuildingColliders = [];
+  downtownInteriorColliders = [];
+  downtownInteriorGroup = null;
+  downtownInteriorActive = false;
+  downtownInteriorReturn = null;
   clearVehicleSurfaceEffects();
   ambientTraffic = null;
   ambientPedestrians = null;
@@ -2720,6 +2728,30 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         highTouch: getShadowQualityProfile('high', true)
       };
     },
+    testDowntownInterior() {
+      const original = localRig?.root.position.clone();
+      if (!localRig || !downtownInteriorGroup) return { built: false };
+      localRig.root.position.set(54, 0, 8.8);
+      const entered = toggleDowntownInterior();
+      const entryState = downtownInteriorActive && downtownInteriorGroup.visible
+        && Math.abs(localRig.root.position.x - 300) < 0.001;
+      const exited = toggleDowntownInterior();
+      const exitState = !downtownInteriorActive && !downtownInteriorGroup.visible
+        && Math.abs(localRig.root.position.x - 54) < 0.001;
+      if (original) localRig.root.position.copy(original);
+      return {
+        interactionWorks: entered && exited && entryState && exitState,
+
+        built: !!downtownInteriorGroup,
+        initiallyHidden: !!downtownInteriorGroup && !downtownInteriorGroup.visible,
+        colliderCount: downtownInteriorColliders.length,
+        doorwayGap: downtownInteriorColliders.some(bounds => bounds.minX === 293 && bounds.maxX === 298)
+          && downtownInteriorColliders.some(bounds => bounds.minX === 302 && bounds.maxX === 307),
+        reservedCafeLot: !downtownBuildingColliders.some(bounds => bounds.minX < 54 && bounds.maxX > 54 && bounds.minZ < 18 && bounds.maxZ > 18)
+          || downtownBuildingColliders.some(bounds => bounds.minX === 46 && bounds.maxX === 62 && bounds.minZ === 10 && bounds.maxZ === 26),
+        finite: downtownInteriorColliders.every(bounds => [bounds.minX,bounds.maxX,bounds.minZ,bounds.maxZ].every(Number.isFinite))
+      };
+    },
     testDowntownBuildingCollision() {
       const sample = [
         { minX: 9, maxX: 27, minZ: 9, maxZ: 27 },
@@ -3595,6 +3627,123 @@ function buildDowntownSidewalks() {
   return { segments: segments.length, slabInstances: slabs.count, curbInstances: curbs.count };
 }
 
+
+function buildDowntownCafe() {
+  const group = new THREE.Group();
+  group.name = 'downtown-cafe-exterior';
+  const wall = new THREE.MeshStandardMaterial({ color: 0x4a5260, roughness: 0.82 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x202a36, roughness: 0.55, metalness: 0.35 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x4ba9c8, roughness: 0.18, metalness: 0.12, transparent: true, opacity: 0.52 });
+  const sign = new THREE.MeshStandardMaterial({ color: 0x31d6e8, emissive: 0x0a9db7, emissiveIntensity: 1.4, roughness: 0.3 });
+  const addBox = (w, h, d, material, x, y, z) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  // Facade faces the main east-west street; the doorway is visibly framed.
+  addBox(16, 9, 1, wall, 54, 4.5, 26);
+  addBox(1, 9, 16, wall, 46, 4.5, 18);
+  addBox(1, 9, 16, wall, 62, 4.5, 18);
+  addBox(16, 1, 16, wall, 54, 9.5, 18);
+  addBox(5, 9, 1, wall, 48.5, 4.5, 10);
+  addBox(5, 9, 1, wall, 59.5, 4.5, 10);
+  addBox(6, 2, 1, wall, 54, 8, 10);
+  addBox(16.8, 0.5, 16.8, trim, 54, 9.25, 18);
+  addBox(4.6, 0.22, 0.22, sign, 54, 7.4, 9.42);
+  addBox(4.2, 2.7, 0.16, glass, 51, 3.1, 9.45);
+  addBox(4.2, 2.7, 0.16, glass, 57, 3.1, 9.45);
+  const door = addBox(2.6, 4.2, 0.18, glass, 54, 2.1, 9.4);
+  door.material = glass;
+  const lamp = new THREE.PointLight(0x39d9ff, 2.2, 24);
+  lamp.position.set(54, 7.2, 7.5);
+  group.add(lamp);
+  worldGroup.add(group);
+
+  const interior = new THREE.Group();
+  interior.name = 'downtown-cafe-interior';
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x55545a, roughness: 0.92 });
+  const interiorWall = new THREE.MeshStandardMaterial({ color: 0x9a8877, roughness: 0.88 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x684632, roughness: 0.72 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x333b45, roughness: 0.45, metalness: 0.55 });
+  const warmLight = new THREE.PointLight(0xffc77b, 2.8, 26);
+  warmLight.position.set(300, 7, 300);
+  interior.add(warmLight);
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(14, 0.3, 12), floorMat);
+  floor.position.set(300, -0.15, 300);
+  floor.receiveShadow = true;
+  interior.add(floor);
+  const addInteriorBox = (w, h, d, material, x, y, z) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    interior.add(mesh);
+    return mesh;
+  };
+  addInteriorBox(14, 7, 0.35, interiorWall, 300, 3.5, 306);
+  addInteriorBox(0.35, 7, 12, interiorWall, 293, 3.5, 300);
+  addInteriorBox(0.35, 7, 12, interiorWall, 307, 3.5, 300);
+  addInteriorBox(4.8, 7, 0.35, interiorWall, 295.4, 3.5, 294);
+  addInteriorBox(4.8, 7, 0.35, interiorWall, 304.6, 3.5, 294);
+  addInteriorBox(5.2, 0.4, 1.2, wood, 300, 1.15, 302.2);
+  addInteriorBox(5.2, 1.6, 0.45, wood, 300, 2.0, 303.1);
+  for (const [x, z] of [[296.5,299],[303.5,299],[296.5,303],[303.5,303]]) {
+    addInteriorBox(0.16, 1.5, 0.16, metal, x, 0.75, z);
+    addInteriorBox(1.5, 0.18, 1.5, wood, x, 1.55, z);
+  }
+  for (const [x, z] of [[296.5,296.8],[303.5,296.8]]) {
+    addInteriorBox(1.1, 0.35, 1.1, wood, x, 0.65, z);
+    addInteriorBox(1.1, 0.35, 1.1, wood, x, 1.15, z);
+  }
+  const pendant = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.38, 0.22, 10), trim);
+  pendant.position.set(300, 6.2, 300);
+  interior.add(pendant);
+  interior.visible = false;
+  worldGroup.add(interior);
+  downtownInteriorGroup = interior;
+  downtownInteriorColliders = [
+    { minX: 292.5, maxX: 293.5, minZ: 294, maxZ: 306 },
+    { minX: 306.5, maxX: 307.5, minZ: 294, maxZ: 306 },
+    { minX: 293, maxX: 307, minZ: 305.5, maxZ: 306.5 },
+    { minX: 293, maxX: 298, minZ: 293.5, maxZ: 294.5 },
+    { minX: 302, maxX: 307, minZ: 293.5, maxZ: 294.5 }
+  ];
+}
+
+function getDowntownInteriorInteraction() {
+  if (worldConfig.mapId !== 'downtown' || !localRig || inVehicle) return false;
+  if (downtownInteriorActive) return true;
+  const position = localRig.root.position;
+  return Math.hypot(position.x - 54, position.z - 8.8) <= 3.1;
+}
+
+function toggleDowntownInterior() {
+  if (!getDowntownInteriorInteraction() || !downtownInteriorGroup || !localRig) return false;
+  if (!downtownInteriorActive) {
+    downtownInteriorReturn = { x: localRig.root.position.x, y: localRig.root.position.y, z: localRig.root.position.z };
+    downtownInteriorActive = true;
+    downtownInteriorGroup.visible = true;
+    localRig.root.position.set(300, 0, 296);
+    if (viewRoot) viewRoot.visible = false;
+    showToast('Downtown Cafe — interior');
+  } else {
+    downtownInteriorActive = false;
+    downtownInteriorGroup.visible = false;
+    const destination = downtownInteriorReturn || { x: 54, y: 0, z: 8.8 };
+    localRig.root.position.set(destination.x, destination.y, destination.z);
+    downtownInteriorReturn = null;
+    if (viewRoot) viewRoot.visible = true;
+    showToast('Kembali ke Downtown');
+  }
+  localPlayer.velocity.set(0, 0, 0);
+  camera.position.set(localRig.root.position.x, 1.64, localRig.root.position.z);
+  updateHUD();
+  return true;
+}
+
 function buildDowntownMap() {
   // Metro kota padat (malam / neon)
   addRoadStrip(0, 0, 14, 400, 0x20232b);
@@ -3619,6 +3768,7 @@ function buildDowntownMap() {
       if (Math.abs(cx) < 16 || Math.abs(cz) < 16) continue;
       if (Math.hypot(cx, cz) < 24) continue;
       if (Math.hypot(cx - 30, cz - 30) < 18) continue;
+      if (cx === 54 && cz === 18) continue; // reserve the deterministic cafe lot
       if (rng() > 0.85 * worldConfig.density * (isTouchDevice ? 0.58 : 1)) continue;
       const w = 12 + rng() * 8;
       const d = 12 + rng() * 8;
@@ -3644,6 +3794,7 @@ function buildDowntownMap() {
     minZ: building.z - building.d / 2,
     maxZ: building.z + building.d / 2
   }));
+  downtownBuildingColliders.push({ minX: 46, maxX: 62, minZ: 10, maxZ: 26 });
   addInstancedBuildingBatches(buildings, textures, {
     roughness: 0.65,
     metalness: 0.15,
@@ -3651,6 +3802,7 @@ function buildDowntownMap() {
     emissiveIntensity: 0.5
   });
   addInstancedNeonSigns(neonSigns);
+  buildDowntownCafe();
   buildDowntownStreetlights();
 }
 
@@ -5410,15 +5562,25 @@ function updateHUD() {
   }
 
   const hint = $('hint');
+  const interactButton = $('btn-interact');
+  const nearInterior = getDowntownInteriorInteraction();
+  if (interactButton) {
+    interactButton.style.display = isTouchDevice && nearInterior ? 'block' : 'none';
+    interactButton.textContent = downtownInteriorActive ? 'KELUAR' : 'MASUK';
+  }
   if (hint) {
     if (isTouchDevice) {
-      hint.textContent = inVehicle
-        ? 'Joystick gas/setir | 🚗 keluar'
+      hint.textContent = downtownInteriorActive
+        ? 'Interior kafe | tombol KELUAR untuk kembali ke jalan'
+        : nearInterior ? 'Dekati pintu kafe | tekan MASUK'
+        : inVehicle ? 'Joystick gas/setir | 🚗 keluar'
         : nearVehicle ? '🚗 naik mobil | 🔫 tembak | ✨ ability | ↻ reload'
         : 'Geser layar lihat | 🔫 tembak | ✨ ability | 🎯 ADS';
     } else {
-      hint.textContent = inVehicle
-        ? 'W/S gas/rem | A/D setir | F keluar | H klakson'
+      hint.textContent = downtownInteriorActive
+        ? 'Interior kafe | E keluar ke jalan | WASD bergerak'
+        : nearInterior ? 'E masuk ke interior kafe | WASD bergerak'
+        : inVehicle ? 'W/S gas/rem | A/D setir | F keluar | H klakson'
         : nearVehicle ? 'F masuk kendaraan | Klik tembak | Q ability | R reload | 1/2/3 senjata | B toko'
         : 'WASD gerak | Shift lari | Mouse lihat | Klik tembak | Q ability | R reload | F mobil | B toko';
     }
@@ -6003,6 +6165,14 @@ function setupTouchControls() {
     e.preventDefault();
     startReload();
   });
+  const interactButton = document.createElement('button');
+  interactButton.id = 'btn-interact';
+  interactButton.type = 'button';
+  interactButton.textContent = 'MASUK';
+  interactButton.style.cssText = 'position:fixed;right:18px;bottom:154px;z-index:30;display:none;padding:12px 16px;border:1px solid rgba(255,255,255,.35);border-radius:12px;background:rgba(18,35,55,.9);color:#fff;font-weight:800;touch-action:none;';
+  interactButton.addEventListener('pointerdown', e => { e.preventDefault(); toggleDowntownInterior(); });
+  document.body.appendChild(interactButton);
+
   const btnAds = $('btn-ads');
   btnAds?.addEventListener('pointerdown', e => { e.preventDefault(); adsActive = true; updateHUD(); });
   btnAds?.addEventListener('pointerup', () => { adsActive = false; updateHUD(); });
@@ -6033,7 +6203,7 @@ function setupTouchControls() {
 }
 
 // ================= UPDATE PLAYER =================
-function isDowntownBuildingCollision(x, z, radius = 0.7, colliders = downtownBuildingColliders) {
+function isDowntownBuildingCollision(x, z, radius = 0.7, colliders = downtownInteriorActive ? downtownInteriorColliders : downtownBuildingColliders) {
   if (![x, z, radius].every(Number.isFinite) || radius < 0) return false;
   for (const bounds of colliders) {
     const closestX = clamp(x, bounds.minX, bounds.maxX);
@@ -6263,6 +6433,7 @@ function initThree() {
       if (inVehicle) exitVehicle();
       else if (nearVehicle) enterVehicle(nearVehicle);
     }
+    if (k === 'e' && !e.repeat && !inVehicle) toggleDowntownInterior();
     if (k === 'r') startReload();
     if (k === 't') addWanted(1);
     if (k === 'h' && inVehicle) playSynth('horn');
