@@ -49,6 +49,13 @@ try {
     assert.equal(crossingState.crossings.length, 4, 'desktop High should create four crossing pedestrians');
     assert.ok(crossingState.crossings.every(pedestrian => pedestrian.crossing && pedestrian.position > -7.6),
       'pedestrians should begin moving across the crosswalk');
+    const vehicleHandling = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleBraking());
+    assert.ok(vehicleHandling.forwardAfter > -8 && vehicleHandling.forwardAfter < 0,
+      'forward throttle should brake before changing direction from reverse');
+    assert.ok(vehicleHandling.reverseAfter < 8 && vehicleHandling.reverseAfter > 0,
+      'reverse throttle should brake before changing direction from forward');
+    assert.ok(vehicleHandling.reverseLaunch < 0,
+      'reverse throttle should move backward after the vehicle stops');
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
