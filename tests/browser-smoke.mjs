@@ -198,6 +198,8 @@ try {
     const courierEntryGate = await page.evaluate(() => window.__AMBOX_TEST__.testCourierContractEntryGate());
     assert.equal(courierEntryGate.noVehicleRejected, true, 'courier contract should require a vehicle');
     assert.equal(courierEntryGate.onlineRejected, true, 'courier rewards should remain offline-only until server validation exists');
+    assert.equal(courierEntryGate.drivingTrialConflictRejected, true, 'courier and driving trial should not run at the same time');
+    assert.equal(courierEntryGate.courierConflictRejected, true, 'driving trial should not start during an active courier contract');
     const courierRecords = await page.evaluate(() => window.__AMBOX_TEST__.testCourierRecordStorage());
     assert.equal(courierRecords.firstSetsRecord, true, 'first courier run should save a local map record');
     assert.equal(courierRecords.slowerKeepsRecord, true, 'slower courier run should not replace the best time');
@@ -212,6 +214,7 @@ try {
     assert.equal(courierRun.started, true, 'courier contract should start from an occupied vehicle');
     assert.equal(courierRun.pickedUp, true, 'reaching the pickup point should collect the package');
     assert.equal(courierRun.cargoAttached, true, 'collected parcel should visibly attach to the player vehicle');
+    assert.equal(courierRun.cargoTransfersToReplacement, true, 'courier cargo should transfer when the player changes vehicles');
     assert.equal(courierRun.completed, true, 'courier contract should complete at the delivery point');
     assert.equal(courierRun.reward, courierRun.expectedReward, 'courier contract should award the base reward and time bonus exactly once');
     const drivingTrialSystems = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialSystems());
@@ -604,6 +607,8 @@ try {
     const courierEntryGate = await page.evaluate(() => window.__AMBOX_TEST__.testCourierContractEntryGate());
     assert.equal(courierEntryGate.noVehicleRejected, true, mapId + ' courier contracts should require a vehicle');
     assert.equal(courierEntryGate.onlineRejected, true, mapId + ' courier contracts should remain offline-only');
+    assert.equal(courierEntryGate.drivingTrialConflictRejected, true, mapId + ' courier should not overlap a driving trial');
+    assert.equal(courierEntryGate.courierConflictRejected, true, mapId + ' driving trial should not overlap a courier contract');
     const courierRecords = await page.evaluate(() => window.__AMBOX_TEST__.testCourierRecordStorage());
     assert.equal(courierRecords.firstSetsRecord, true, mapId + ' first courier run should save a record');
     assert.equal(courierRecords.slowerKeepsRecord, true, mapId + ' slower courier run should keep its best time');
@@ -613,6 +618,7 @@ try {
     assert.equal(courierRun.started, true, mapId + ' courier contract should start with a vehicle');
     assert.equal(courierRun.pickedUp, true, mapId + ' courier contract should collect its package');
     assert.equal(courierRun.cargoAttached, true, mapId + ' courier package should attach to the vehicle');
+    assert.equal(courierRun.cargoTransfersToReplacement, true, mapId + ' courier package should transfer with a vehicle change');
     assert.equal(courierRun.completed, true, mapId + ' courier contract should finish at delivery');
     assert.equal(courierRun.reward, courierRun.expectedReward, mapId + ' courier contract should award the expected reward');
     const drivingTrialSystems = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialSystems());
