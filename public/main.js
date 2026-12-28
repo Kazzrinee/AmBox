@@ -2434,31 +2434,46 @@ function spawnPickups() {
 function updatePickups(dt) {
   if (!localRig) return;
   const pPos = localRig.root.position;
-  pickups.forEach(p => {
-    if (!p.active) {
-      p.respawn -= dt;
-      if (p.respawn <= 0) { p.active = true; p.group.visible = true; }
-      return;
-    }
-    p.group.rotation.y += dt * 1.5;
-    p.group.position.y = Math.sin(performance.now() * 0.003 + p.x) * 0.08;
-    if (!dead && !inVehicle && pPos.distanceTo(p.group.position) < 1.6) {
-      const w = getCurrentWeapon();
-      if (p.kind === 'health' && hp >= maxHp) return;
-      if (p.kind === 'ammo' && w.reserve >= 300) return;
-      if (p.kind === 'health') {
-        hp = Math.min(maxHp, hp + 50);
-        showToast('❤️ +50 HP');
-      } else {
-        w.reserve = Math.min(300, w.reserve + 60);
-        showToast('📦 +60 Ammo');
+  const pickupTime = performance.now() * 0.003;
+  const canCollect = !dead && !inVehicle;
+  const weapon = canCollect ? getCurrentWeapon() : null;
+
+  for (let i = 0; i < pickups.length; i++) {
+    const pickup = pickups[i];
+    if (!pickup.active) {
+      pickup.respawn -= dt;
+      if (pickup.respawn <= 0) {
+        pickup.active = true;
+        pickup.group.visible = true;
       }
-      p.active = false;
-      p.group.visible = false;
-      p.respawn = 18;
-      updateHUD();
+      continue;
     }
-  });
+
+    const group = pickup.group;
+    group.rotation.y += dt * 1.5;
+    group.position.y = Math.sin(pickupTime + pickup.x) * 0.08;
+
+    if (!canCollect) continue;
+    const dx = pPos.x - group.position.x;
+    const dy = pPos.y - group.position.y;
+    const dz = pPos.z - group.position.z;
+    if (dx * dx + dy * dy + dz * dz >= 2.56) continue;
+
+    if (pickup.kind === 'health' && hp >= maxHp) continue;
+    if (pickup.kind === 'ammo' && weapon.reserve >= 300) continue;
+
+    if (pickup.kind === 'health') {
+      hp = Math.min(maxHp, hp + 50);
+      showToast('❤️ +50 HP');
+    } else {
+      weapon.reserve = Math.min(300, weapon.reserve + 60);
+      showToast('📦 +60 Ammo');
+    }
+    pickup.active = false;
+    group.visible = false;
+    pickup.respawn = 18;
+    updateHUD();
+  }
 }
 
 // ================= SHOOTING =================
