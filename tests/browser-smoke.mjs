@@ -177,6 +177,15 @@ try {
       'longitudinal weight transfer should load front and rear suspension differently');
     assert.ok(vehiclePhysics.leftLoad < vehiclePhysics.rightLoad,
       'cornering should transfer suspension load between left and right wheels');
+    const remoteAnimationLod = await page.evaluate(() => window.__AMBOX_TEST__.testRemotePlayerAnimationLod());
+    assert.deepEqual(remoteAnimationLod.distant, [0, 0, 0.12, 0],
+      'distant remote rig animation should accumulate elapsed time and update at 10 Hz');
+    assert.equal(remoteAnimationLod.near, 0.016,
+      'near remote player animation should remain on the frame cadence');
+    assert.equal(remoteAnimationLod.resumed, 0,
+      'returning to the distant LOD should begin a fresh animation interval');
+    assert.equal(remoteAnimationLod.accumulator, 0.04,
+      'distant animation should preserve its partial interval');
     const uiRefreshCadence = await page.evaluate(() => window.__AMBOX_TEST__.testGameUiRefreshCadence());
     assert.deepEqual(uiRefreshCadence, [false, false, true, false, true],
       'HUD and minimap refresh should run at a stable 10 Hz cadence without dropping elapsed time');

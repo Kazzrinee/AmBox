@@ -2718,6 +2718,13 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         asphaltTraction
       };
     },
+    testRemotePlayerAnimationLod() {
+      const rp = { animationAccumulator: 0 };
+      const distant = [0.04, 0.04, 0.04, 0.04].map(dt => getRemotePlayerAnimationDelta(rp, dt, 61 * 61));
+      const near = getRemotePlayerAnimationDelta(rp, 0.016, 20 * 20);
+      const resumed = getRemotePlayerAnimationDelta(rp, 0.04, 61 * 61);
+      return { distant, near, resumed, accumulator: rp.animationAccumulator };
+    },
     testGameUiRefreshCadence() {
       const previousAccumulator = gameUiAccumulator;
       try {
@@ -5199,8 +5206,21 @@ function createRemotePlayer(id, data) {
     group: rig.root,
     current: rig.root.position.clone(),
     target: new THREE.Vector3(data.x || 0, data.y || 0, data.z || 0),
-    targetYaw: data.yaw || 0
+    targetYaw: data.yaw || 0,
+    animationAccumulator: 0
   });
+}
+
+function getRemotePlayerAnimationDelta(rp, dt, distanceSq) {
+  if (distanceSq <= 60 * 60) {
+    rp.animationAccumulator = 0;
+    return dt;
+  }
+  rp.animationAccumulator += Math.max(0, Number.isFinite(dt) ? dt : 0);
+  if (rp.animationAccumulator < 0.1) return 0;
+  const animationDt = rp.animationAccumulator;
+  rp.animationAccumulator = 0;
+  return animationDt;
 }
 
 function updateRemotePlayers(dt) {
@@ -5216,7 +5236,10 @@ function updateRemotePlayers(dt) {
     rp.rig.root.position.copy(rp.current);
     rp.rig.root.rotation.y = rp.targetYaw;
     const speed = Math.hypot(dx, dy, dz) * blend / safeDt;
-    animateRigWalk(rp.rig, dt, speed, false);
+    const cameraDx = rp.current.x - camera.position.x;
+    const cameraDz = rp.current.z - camera.position.z;
+    const animationDt = getRemotePlayerAnimationDelta(rp, dt, cameraDx * cameraDx + cameraDz * cameraDz);
+    if (animationDt > 0) animateRigWalk(rp.rig, animationDt, speed, false);
   });
 }
 
