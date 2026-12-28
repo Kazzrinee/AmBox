@@ -330,9 +330,25 @@ function makeAtmosphereAndClouds(sceneRef) {
       uSunDirection: { value: new THREE.Vector3(-0.45, 0.62, -0.5).normalize() }
     },
     vertexShader: `varying vec3 vWorld; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vWorld=normalize(w.xyz-cameraPosition); gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uLow; uniform vec3 uSunColor; uniform vec3 uSunDirection; varying vec3 vWorld; void main(){ float h=max(vWorld.y,0.0); float horizon=pow(1.0-abs(vWorld.y),3.2); vec3 col=mix(uHorizon,uZenith,smoothstep(.02,.78,h)); col=mix(col,uLow,horizon*.32); float sun=pow(max(dot(normalize(vWorld),normalize(uSunDirection)),0.0),48.0); col+=uSunColor*sun*.42; gl_FragColor=vec4(col,1.0); }`
+    fragmentShader: `uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uLow; uniform vec3 uSunColor; uniform vec3 uSunDirection; varying vec3 vWorld;
+    void main(){
+      vec3 viewDir=normalize(vWorld);
+      vec3 sunDir=normalize(uSunDirection);
+      float height=max(viewDir.y,0.0);
+      float horizonBand=pow(1.0-abs(viewDir.y),2.55);
+      float sunAlignment=max(dot(viewDir,sunDir),0.0);
+      float rayleighPhase=0.55*(1.0+height*height);
+      float miePhase=pow(sunAlignment,12.0);
+      float sunDisc=pow(sunAlignment,180.0);
+      vec3 col=mix(uHorizon,uZenith,smoothstep(.015,.82,height));
+      col=mix(col,uLow,horizonBand*.46);
+      col+=uSunColor*(miePhase*.105*rayleighPhase+sunDisc*.72);
+      col+=uSunColor*pow(sunAlignment,2.4)*.035;
+      gl_FragColor=vec4(col,1.0);
+    }`
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 20), dynamicSkyMaterial);
+  sky.name = 'ambox-sky-dome';
   sky.frustumCulled = false;
   advancedGraphicsGroup.add(sky);
 
@@ -347,11 +363,24 @@ function makeAtmosphereAndClouds(sceneRef) {
       void main(){ vec2 p=vUv*vec2(7.0,3.4)*uScale+vec2(uTime*.006,uTime*.002); float n=fbm(p); float cloud=smoothstep(.48,.72,n); float edge=smoothstep(0.0,.18,vUv.y)*smoothstep(0.0,.18,1.0-vUv.y); float alpha=cloud*edge*uOpacity; vec3 c=mix(vec3(.34,.43,.55),vec3(.92,.91,.86),clamp(n+.12,0.,1.)); gl_FragColor=vec4(c,alpha); }`
   });
   const cloud = new THREE.Mesh(new THREE.PlaneGeometry(700, 390), cloudMaterial);
+  cloud.name = 'ambox-cloud-low';
   cloud.rotation.x = -Math.PI / 2;
   cloud.position.set(0, 92, -80);
   cloud.frustumCulled = false;
   advancedGraphicsGroup.add(cloud);
   advancedCloudLayers.push(cloudMaterial);
+
+  // A second, softer cloud sheet adds parallax-like depth without volumetric ray marching.
+  const upperCloudMaterial = cloudMaterial.clone();
+  upperCloudMaterial.uniforms.uScale.value = 1.48;
+  upperCloudMaterial.uniforms.uOpacity.value = .23;
+  const upperCloud = new THREE.Mesh(new THREE.PlaneGeometry(900, 470), upperCloudMaterial);
+  upperCloud.name = 'ambox-cloud-upper';
+  upperCloud.rotation.x = -Math.PI / 2;
+  upperCloud.position.set(0, 118, -150);
+  upperCloud.frustumCulled = false;
+  advancedGraphicsGroup.add(upperCloud);
+  advancedCloudLayers.push(upperCloudMaterial);
 
   // Screen-space-friendly volumetric light shaft approximation.
   const shaft = new THREE.Mesh(
@@ -2630,6 +2659,18 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         mediumDesktop: getShadowQualityProfile('medium', false),
         highDesktop: getShadowQualityProfile('high', false),
         highTouch: getShadowQualityProfile('high', true)
+      };
+    },
+    testAtmosphereVisualLayers() {
+      const names = advancedGraphicsGroup
+        ? advancedGraphicsGroup.children.map(object => object.name).filter(Boolean)
+        : [];
+      return {
+        skyDome: names.includes('ambox-sky-dome'),
+        lowerCloud: names.includes('ambox-cloud-low'),
+        upperCloud: names.includes('ambox-cloud-upper'),
+        cloudLayers: advancedCloudLayers.length,
+        desktopActive: !!advancedGraphicsGroup && !isTouchDevice
       };
     },
     beginPedestrianWalk() {
