@@ -967,6 +967,9 @@ function appendRoomChatMessage(message) {
     mute.className = 'room-chat-mute';
     mute.textContent = 'Senyapkan';
     mute.addEventListener('click', () => {
+      if (mutedRoomChatCodes.size >= 100 && !mutedRoomChatCodes.has(senderCode)) {
+        mutedRoomChatCodes.delete(mutedRoomChatCodes.values().next().value);
+      }
       mutedRoomChatCodes.add(senderCode);
       saveRoomChatMutes();
       log.querySelectorAll('.room-chat-message').forEach(item => {
@@ -8028,7 +8031,7 @@ async function connectSocket() {
     });
     socket.on('profileSaved', prof => {
       if (!prof?.username) return;
-      currentUser = { ...prof, password: currentUser?.password || '' };
+      currentUser = { ...prof, password: currentUser?.password || btoa($('inp-pass')?.value || '') };
       saveCurrentUser();
       applyUserToGame();
       updateAccountUI();
@@ -9171,7 +9174,7 @@ function setupUI() {
   $('btn-room-chat-unmute')?.addEventListener('click', () => {
     mutedRoomChatCodes.clear();
     saveRoomChatMutes();
-    if (socket?.connected && currentRoomInfo) socket.emit('joinWorld', { code: currentRoomInfo.code });
+    if (socket?.connected && currentRoomInfo) socket.emit('requestRoomChatHistory', {});
     showToast('Daftar senyap lokal dikosongkan.');
   });
   $('room-chat-form')?.addEventListener('submit', event => {
