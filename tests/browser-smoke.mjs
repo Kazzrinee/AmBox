@@ -133,6 +133,7 @@ try {
     await page.keyboard.press('ArrowRight');
     assert.equal(await page.locator('[data-tab="character"]').getAttribute('aria-selected'), 'true',
       'keyboard tab navigation should switch to the next menu section');
+    await page.locator('[data-tab="play"]').click();
 
     await page.locator('#btn-solo').click();
     await page.waitForFunction(() => document.body.classList.contains('in-game') && !!document.querySelector('#game-canvas'), null, { timeout: 90000 });
