@@ -2736,7 +2736,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         deterministic: JSON.stringify(normalizedFirst) === JSON.stringify(second),
         totalItems: first.reduce((total, [, items]) => total + items.length, 0),
         maximumChunkItems: Math.max(0, ...first.map(([, items]) => items.length)),
-        validKeys: first.every(([key]) => /^-?\\d+:-?\\d+$/.test(key)),
+        validKeys: first.every(([key]) => /^-?\d+:-?\d+$/.test(key)),
         stats: { ...downtownSpatialChunkStats },
         finite: sample.every(item => getSpatialChunkKey(item.x, item.z) !== null)
       };
