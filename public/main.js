@@ -2661,6 +2661,34 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         highTouch: getShadowQualityProfile('high', true)
       };
     },
+    testDowntownAlleyNetwork() {
+      const segments = getDowntownAlleySegments();
+      const plaza = getDowntownLandmarkPlazaLayout();
+      const roadClear = segments.every(segment =>
+        Math.abs(segment.x) > 14 || Math.abs(segment.z) > 14
+      );
+      const plazaClear = segments.every(segment => {
+        const half = segment.length / 2 + 9;
+        return !(Math.abs(segment.x - plaza.x) < half
+          && Math.abs(segment.z - plaza.z) < half);
+      });
+      return {
+        count: segments.length,
+        minimum: 1,
+        maximum: 200,
+        finite: segments.every(segment =>
+          [segment.x, segment.z, segment.length, segment.rotation].every(Number.isFinite)
+        ),
+        insideDistrict: segments.every(segment =>
+          Math.abs(segment.x) + segment.length / 2 <= 200
+          && Math.abs(segment.z) + segment.length / 2 <= 200
+        ),
+        roadClear,
+        plazaClear,
+        bothAxes: segments.some(segment => segment.rotation === 0)
+          && segments.some(segment => segment.rotation === Math.PI / 2)
+      };
+    },
     testDowntownLandmarkPlaza() {
       const layout = getDowntownLandmarkPlazaLayout();
       return {
@@ -3200,6 +3228,86 @@ function buildDowntownCrosswalks() {
   stripes.receiveShadow = false;
   worldGroup.add(stripes);
 }
+function getDowntownAlleySegments() {
+  const segments = [];
+  const corridorOffsets = [-144, -108, -72, -36, 36, 72, 108, 144];
+  const segmentLength = 17.5;
+  const halfLength = segmentLength / 2;
+
+  for (const x of corridorOffsets) {
+    for (let z = -171; z <= 171; z += 18) {
+      const overlapsMainRoad = Math.abs(z) < 14;
+      const overlapsPlaza = Math.abs(x - 30) < 9 + 1.6
+        && Math.abs(z - 30) < halfLength + 9;
+      if (overlapsMainRoad || overlapsPlaza) continue;
+      segments.push({ x, z, length: segmentLength, rotation: 0 });
+    }
+  }
+
+  for (const z of corridorOffsets) {
+    for (let x = -171; x <= 171; x += 18) {
+      const overlapsMainRoad = Math.abs(x) < 14;
+      const overlapsPlaza = Math.abs(x - 30) < halfLength + 9
+        && Math.abs(z - 30) < 9 + 1.6;
+      if (overlapsMainRoad || overlapsPlaza) continue;
+      segments.push({ x, z, length: segmentLength, rotation: Math.PI / 2 });
+    }
+  }
+
+  return segments;
+}
+
+function buildDowntownAlleyNetwork() {
+  const segments = getDowntownAlleySegments();
+  const paving = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(3.2, 0.12, 17.5),
+    new THREE.MeshStandardMaterial({
+      color: 0x343b46,
+      roughness: 0.94,
+      metalness: 0.02
+    }),
+    segments.length
+  );
+  const edge = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.12, 0.1, 17.5),
+    new THREE.MeshStandardMaterial({
+      color: 0x68727e,
+      roughness: 0.86,
+      metalness: 0.08
+    }),
+    segments.length * 2
+  );
+  const transform = new THREE.Object3D();
+  let edgeIndex = 0;
+
+  segments.forEach((segment, index) => {
+    transform.position.set(segment.x, 0.09, segment.z);
+    transform.rotation.set(0, segment.rotation, 0);
+    transform.scale.set(1, 1, segment.length / 17.5);
+    transform.updateMatrix();
+    paving.setMatrixAt(index, transform.matrix);
+
+    for (const side of [-1, 1]) {
+      const offsetX = segment.rotation === 0 ? side * 1.55 : 0;
+      const offsetZ = segment.rotation === 0 ? 0 : side * 1.55;
+      transform.position.set(segment.x + offsetX, 0.16, segment.z + offsetZ);
+      transform.scale.set(1, 1, segment.length / 17.5);
+      transform.updateMatrix();
+      edge.setMatrixAt(edgeIndex++, transform.matrix);
+    }
+  });
+
+  for (const batch of [paving, edge]) {
+    batch.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    batch.instanceMatrix.needsUpdate = true;
+    batch.castShadow = false;
+    batch.receiveShadow = true;
+    worldGroup.add(batch);
+  }
+
+  return { segments: segments.length, drawBatches: 2 };
+}
+
 function getDowntownLandmarkPlazaLayout() {
   return {
     x: 30,
@@ -3395,6 +3503,7 @@ function buildDowntownMap() {
   addRoadLine(-6.6, 0, 0.2, 400, 0xdddddd);
   addRoadLine(6.6, 0, 0.2, 400, 0xdddddd);
   buildDowntownSidewalks();
+  buildDowntownAlleyNetwork();
   buildDowntownLandmarkPlaza();
   buildDowntownCrosswalks();
   buildDowntownTrafficSignals();
