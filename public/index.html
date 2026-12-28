@@ -400,6 +400,26 @@
   <div id="invite-modal" class="hidden"></div>
   <div id="server-code-modal" class="hidden"></div>
 
+  <div id="room-chat-toggle-wrap" class="hidden">
+    <button id="btn-room-chat" type="button" aria-expanded="false" aria-controls="room-chat-panel">Chat Room</button>
+  </div>
+  <section id="room-chat-panel" class="hidden" role="region" aria-label="Chat room">
+    <header class="room-chat-heading">
+      <strong>Chat Room</strong>
+      <div>
+        <button id="btn-room-chat-clear" type="button" title="Bersihkan tampilan">Bersihkan</button>
+        <button id="btn-room-chat-unmute" type="button" title="Buka senyap lokal">Buka senyap</button>
+        <button id="btn-room-chat-close" type="button" aria-label="Tutup chat">Tutup</button>
+      </div>
+    </header>
+    <div id="room-chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
+    <form id="room-chat-form" autocomplete="off">
+      <input id="room-chat-input" type="text" maxlength="180" placeholder="Tulis pesan (maks. 180 karakter)" aria-label="Pesan chat room">
+      <button id="room-chat-send" type="submit">Kirim</button>
+    </form>
+    <p class="room-chat-note">Pesan hanya terlihat di room ini. Gunakan Senyapkan untuk menyembunyikan pesan akun tertentu di perangkat ini.</p>
+  </section>
+
   <div id="quick-buttons" class="hidden">
     <button id="btn-shop" title="Toko Upgrade">🛒 Toko</button>
     <button id="btn-wanted-test" title="Test Wanted">⭐ Wanted</button>

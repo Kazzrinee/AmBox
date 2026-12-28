@@ -47,6 +47,15 @@ Discovery progress is stored per map in browser storage. Mission completion is s
 
 The Aktivitas tab is an instruction panel. It does not expose launch buttons before the player has entered a game session.
 
+## Multiplayer chat and friends
+
+- Room chat is available only after joining an online room. Messages are limited to 180 characters and sent only to members of that room.
+- The server keeps up to 30 recent messages per room in memory. History is not permanent and is cleared when the backend restarts or the room history is evicted.
+- Chat text and names are rendered as plain text. The server applies a per-player cooldown and a rolling message limit.
+- Use **Senyapkan** below a message to hide that account's future messages on this browser. **Buka senyap** clears the local mute list. This does not block the account from joining the room and does not notify moderators.
+- Friend online status is shared only with authenticated users who have explicitly added/watched that friend code. It is no longer broadcast to every connected player.
+- Abuse reporting and server-side moderation are not available yet. Do not share passwords, personal contact details, or sensitive information in room chat.
+
 ## Settings and saved data
 
 Settings are stored in the browser under `ambox_settings_v1`. Values are validated when loaded:

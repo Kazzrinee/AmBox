@@ -163,6 +163,13 @@ try {
   const guestProfile = once(guest, 'profileLoaded');
   guest.emit('loginProfile', { username: 'constructor', password: 'safe-pass-123' });
   const inviteeProfile = await guestProfile;
+  const watchedFriendStatus = once(host, 'friendStatus');
+  host.emit('watchFriend', { code: inviteeProfile.code });
+  const watchedStatus = await watchedFriendStatus;
+  assert.equal(watchedStatus.code, inviteeProfile.code);
+  assert.equal(watchedStatus.online, true, 'friend presence should be delivered to an authenticated watcher');
+  assert.equal(watchedStatus.roomCode, null, 'friend presence should not invent a room before the friend joins one');
+
   const friendInvite = once(guest, 'friendInvite');
   host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
   const invitePayload = await friendInvite;
@@ -176,9 +183,44 @@ try {
   host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
   assert.equal(await rateLimitedInvite, true, 'friend invites should be rate limited per sender');
 
+  const fullGuest = await connect(url); sockets.push(fullGuest);
+  const firstHostChat = once(host, 'roomChatMessage');
+  host.emit('sendRoomMessage', { text: 'Welcome to this room' });
+  const firstMessage = await firstHostChat;
+  assert.equal(firstMessage.text, 'Welcome to this room');
+  assert.match(firstMessage.senderCode, /^AMB-[A-Z0-9]{4}$/,
+    'room messages should carry the authenticated sender code for local mute controls');
+
+  const guestHistory = once(guest, 'roomChatHistory');
   const guestJoined = once(guest, 'roomJoined');
   guest.emit('joinWorld', { code: world.code });
   await guestJoined;
+  const friendRoomStatus = once(host, 'friendStatus');
+  const hostRoomRefresh = once(host, 'roomJoined');
+  host.emit('joinWorld', { code: world.code });
+  await hostRoomRefresh;
+  assert.equal((await friendRoomStatus).roomCode, world.code,
+    'watchers should receive the friend room after a room join');
+  const history = await guestHistory;
+  assert.equal(history.length, 1, 'new room members should receive the bounded room chat history');
+  assert.equal(history[0].text, 'Welcome to this room');
+
+  const isolatedMessage = expectNoEvent(fullGuest, 'roomChatMessage');
+  const guestChat = once(host, 'roomChatMessage');
+  guest.emit('sendRoomMessage', { text: '<img src=x onerror=alert(1)> room text' });
+  const guestMessage = await guestChat;
+  assert.equal(guestMessage.senderId, guest.id);
+  assert.equal(guestMessage.text, '<img src=x onerror=alert(1)> room text',
+    'chat should preserve plain text for safe textContent rendering, not interpret HTML');
+  assert.equal(await isolatedMessage, true, 'room chat must never reach clients outside that room');
+
+  const tooLongChat = once(guest, 'roomChatError');
+  guest.emit('sendRoomMessage', { text: 'x'.repeat(181) });
+  assert.match(await tooLongChat, /1–180/i, 'server should reject oversized chat messages');
+  const chatCooldown = once(guest, 'roomChatError');
+  guest.emit('sendRoomMessage', { text: 'rate test' });
+  assert.match(await chatCooldown, /tunggu/i, 'room chat should enforce a per-player send cooldown');
+
   const joinCooldown = once(guest, 'joinError');
   guest.emit('joinWorld', { code: 'HILL01' });
   assert.match(await joinCooldown, /tunggu/i, 'rapid room switching should be rate limited');
@@ -204,7 +246,13 @@ try {
   assert.equal(recoveredPayload.x, 7, 'valid movement should resume after rejected payloads');
   assert.equal(Math.abs(recoveredPayload.yaw) <= Math.PI, true, 'server should normalize large finite yaw values');
 
-  const fullGuest = await connect(url); sockets.push(fullGuest);
+  const privacyNoLeak = expectNoEvent(fullGuest, 'friendStatus');
+  const guestRoomRefresh = once(guest, 'roomJoined');
+  guest.emit('joinWorld', { code: world.code });
+  await guestRoomRefresh;
+  assert.equal(await privacyNoLeak, true,
+    'friend presence must not be broadcast to clients that do not watch the friend');
+
   const fullError = once(fullGuest, 'joinError');
   fullGuest.emit('joinWorld', { code: world.code });
   assert.equal(await fullError, 'Server penuh', 'server should reject joins after reaching maxPlayers');
@@ -241,7 +289,11 @@ try {
   fullGuest.emit('deleteWorld', { code: world.code });
   assert.match(await deniedDelete, /pemilik akun/i, 'unauthenticated clients must not delete worlds');
 
+  const friendOffline = once(host, 'friendStatus');
   guest.disconnect();
+  const offlineStatus = await friendOffline;
+  assert.equal(offlineStatus.code, inviteeProfile.code);
+  assert.equal(offlineStatus.online, false, 'watchers should receive a private offline status on disconnect');
   sockets.splice(sockets.indexOf(guest), 1);
   const replacement = await connect(url); sockets.push(replacement);
   const replacementJoined = once(replacement, 'roomJoined');
@@ -251,6 +303,7 @@ try {
   const hostile = await connect(url); sockets.push(hostile);
   const payloadEvents = ['authenticateProfile', 'registerProfile', 'loginProfile', 'fetchProfile', 'saveProfile',
     'lookupFriend', 'watchFriend', 'inviteFriend', 'createWorld', 'updateWorld', 'deleteWorld', 'joinWorld',
+    'sendRoomMessage', 'requestRoomChatHistory',
     'setCharacter', 'setCarModel', 'move', 'shoot', 'useAbility', 'hit'];
   const unprintable = { toString: null, valueOf: null };
   for (const event of payloadEvents) {
@@ -261,6 +314,10 @@ try {
   }
   hostile.emit('missionComplete');
   for (const payload of [null, 1, {}, []]) hostile.emit('missionComplete', payload);
+  const noRoomChatError = once(hostile, 'roomChatError');
+  hostile.emit('sendRoomMessage', { text: 'outside room' });
+  assert.match(await noRoomChatError, /Masuk ke server/i,
+    'players must join a room before sending chat messages');
   const stillServing = once(hostile, 'roomJoined');
   hostile.emit('joinWorld', { code: 'HILL01' });
   await stillServing;

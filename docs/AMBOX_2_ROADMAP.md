@@ -89,9 +89,18 @@ See [AMBOX_MENU_MODES_GUIDE.md](AMBOX_MENU_MODES_GUIDE.md) for the user-facing f
 - Avoid shipping unlicensed third-party models, textures, audio or copied game assets.
 - Every phase must include a test note, measured result and known limitation before merging.
 
+## Multiplayer hardening update
+
+- Room chat is text-only, restricted to current room members, validated to 1–180 Unicode characters, stripped of control characters, rate-limited per socket, and backed by a bounded in-memory history (30 messages per room, 100 room histories).
+- The client renders names and message bodies through DOM text nodes, supports local mute by authenticated friend code, and keeps chat hidden outside an active online room.
+- Friend presence is no longer broadcast globally. Clients must authenticate and explicitly subscribe to a friend code; subscriptions are removed when a socket disconnects.
+- Chat history is ephemeral and is not an account-synced archive. Local mute preferences remain on the current browser only.
+- Automated backend coverage includes room isolation, history delivery, message size/cooldown, unauthenticated sends, targeted friend presence, and offline notifications. Browser coverage verifies literal-text rendering against HTML-like payloads.
+- Abuse reporting and staffed moderation are not implemented yet; local mute is a user-side hiding control, not a server ban or report workflow.
+
 ## Immediate next implementation slice
 
-1. Land CI checks and this roadmap.
-2. Run CI against current main and fix any failures.
-3. Add a small browser smoke suite for menu visibility, settings, gameplay start/exit, and mobile layout.
-4. Only then start the Phase 0 runtime and canvas lifecycle fixes.
+1. Complete multiplayer integration tests and release hardening.
+2. Verify room membership and reconnect behavior with two real browser sessions.
+3. Audit account session lifecycle and profile save synchronization.
+4. Continue camera/vehicle feel and world interaction work after the online session baseline is stable.
