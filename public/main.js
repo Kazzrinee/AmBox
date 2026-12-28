@@ -1893,6 +1893,18 @@ function buildDowntownTraffic() {
   const cabinMaterial = new THREE.MeshStandardMaterial({ color: 0x172432, roughness: 0.28, metalness: 0.12 });
   const body = new THREE.InstancedMesh(bodyGeometry, bodyMaterial, count);
   const cabin = new THREE.InstancedMesh(cabinGeometry, cabinMaterial, count);
+  const headlightMaterial = new THREE.MeshStandardMaterial({
+    color: 0xfff2c2, emissive: 0xffd889, emissiveIntensity: 0.72,
+    roughness: 0.34, metalness: 0.04
+  });
+  const taillightMaterial = new THREE.MeshStandardMaterial({
+    color: 0xff4b3e, emissive: 0x9f100b, emissiveIntensity: 0.42,
+    roughness: 0.42, metalness: 0.02
+  });
+  const headlightGeometry = new THREE.BoxGeometry(0.24, 0.12, 0.06);
+  const taillightGeometry = new THREE.BoxGeometry(0.22, 0.12, 0.06);
+  const headlights = new THREE.InstancedMesh(headlightGeometry, headlightMaterial, count * 2);
+  const taillights = new THREE.InstancedMesh(taillightGeometry, taillightMaterial, count * 2);
   const colors = [0xd7dce3, 0x9eabb9, 0x26384a, 0x8b3438, 0xb7a47d];
   const cars = [];
   const transform = new THREE.Object3D();
@@ -1920,22 +1932,36 @@ function buildDowntownTraffic() {
     transform.position.set(car.x, 1.13, car.z - car.direction * 0.12);
     transform.updateMatrix();
     cabin.setMatrixAt(i, transform.matrix);
+
+    for (let side = 0; side < 2; side++) {
+      const x = side === 0 ? -0.62 : 0.62;
+      const lightIndex = i * 2 + side;
+      transform.position.set(car.x + x, 0.72, car.z + car.direction * 1.98);
+      transform.rotation.set(0, yaw, 0);
+      transform.updateMatrix();
+      headlights.setMatrixAt(lightIndex, transform.matrix);
+
+      transform.position.set(car.x + x, 0.72, car.z - car.direction * 1.98);
+      transform.updateMatrix();
+      taillights.setMatrixAt(lightIndex, transform.matrix);
+    }
   }
 
-  body.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  cabin.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  body.instanceMatrix.needsUpdate = true;
-  cabin.instanceMatrix.needsUpdate = true;
-  // Matrices move along the full road, so a static instance bound would cull cars incorrectly.
-  body.frustumCulled = false;
-  cabin.frustumCulled = false;
-  worldGroup.add(body, cabin);
-  ambientTraffic = { cars, body, cabin, transform };
+  for (const batch of [body, cabin, headlights, taillights]) {
+    batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    batch.instanceMatrix.needsUpdate = true;
+    // Traffic bergerak pada rentang jalan yang luas.
+    batch.frustumCulled = false;
+    batch.castShadow = false;
+    batch.receiveShadow = false;
+  }
+  worldGroup.add(body, cabin, headlights, taillights);
+  ambientTraffic = { cars, body, cabin, headlights, taillights, transform };
 }
 
 function updateAmbientTraffic(dt) {
   if (!ambientTraffic) return;
-  const { cars, body, cabin, transform } = ambientTraffic;
+  const { cars, body, cabin, headlights, taillights, transform } = ambientTraffic;
   for (let i = 0; i < cars.length; i++) {
     const car = cars[i];
     car.z += car.direction * car.speed * dt;
@@ -1952,9 +1978,23 @@ function updateAmbientTraffic(dt) {
     transform.position.set(car.x, 1.13, car.z - car.direction * 0.12);
     transform.updateMatrix();
     cabin.setMatrixAt(i, transform.matrix);
+
+    for (let side = 0; side < 2; side++) {
+      const x = side === 0 ? -0.62 : 0.62;
+      const lightIndex = i * 2 + side;
+      transform.position.set(car.x + x, 0.72, car.z + car.direction * 1.98);
+      transform.updateMatrix();
+      headlights.setMatrixAt(lightIndex, transform.matrix);
+
+      transform.position.set(car.x + x, 0.72, car.z - car.direction * 1.98);
+      transform.updateMatrix();
+      taillights.setMatrixAt(lightIndex, transform.matrix);
+    }
   }
   body.instanceMatrix.needsUpdate = true;
   cabin.instanceMatrix.needsUpdate = true;
+  headlights.instanceMatrix.needsUpdate = true;
+  taillights.instanceMatrix.needsUpdate = true;
 }
 
 function buildDowntownPedestrians() {
