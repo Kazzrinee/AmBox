@@ -133,6 +133,10 @@ try {
   host.emit('createWorld', { name: 'Capacity Test', maxPlayers: 2 });
   const world = await created;
   await hostJoined;
+  const ownerUpdated = once(host, 'worldUpdated');
+  host.emit('updateWorld', { code: world.code, name: 'Capacity Test Updated' });
+  assert.equal((await ownerUpdated).name, 'Capacity Test Updated',
+    'the authenticated owner should still be able to edit their own world');
 
   const guest = await connect(url); sockets.push(guest);
   const guestJoined = once(guest, 'roomJoined');
