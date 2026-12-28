@@ -2369,6 +2369,13 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const reverseLaunch = applyVehicleThrottle(reverseFromRest, -1, 0.1);
       return { forwardAfter, reverseAfter, reverseLaunch };
     },
+    testVehicleSteering() {
+      const lowSpeed = getVehicleSteeringAuthority({ speed: 3, maxSpeed: 30, grip: 1 });
+      const highSpeed = getVehicleSteeringAuthority({ speed: 27, maxSpeed: 30, grip: 1 });
+      const highGrip = getVehicleSteeringAuthority({ speed: 18, maxSpeed: 30, grip: 1.08 });
+      const lowGrip = getVehicleSteeringAuthority({ speed: 18, maxSpeed: 30, grip: 0.88 });
+      return { lowSpeed, highSpeed, highGrip, lowGrip };
+    },
   };
 }
 
@@ -2821,6 +2828,8 @@ function createVehicle(x, z, carType = selectedCar, colorKey = selectedCarColor,
     speed: 0, maxSpeed: carType === 'hellcat' ? 34 : (carType === 'supra' ? 31 : 27),
     accel: carType === 'hellcat' ? 25 : (carType === 'supra' ? 22 : 19),
     brake: 34, rotSpeed: 2.3,
+    // Higher grip keeps steering response more composed at speed.
+    grip: carType === 'supra' ? 1.08 : (carType === 'hellcat' ? 0.88 : 0.98),
     steer: 0, occupied: false
   };
   vehicles.push(v);
@@ -2890,6 +2899,12 @@ function applyVehicleThrottle(v, throttle, dt) {
   return v.speed;
 }
 
+function getVehicleSteeringAuthority(v) {
+  const speedRatio = clamp(Math.abs(v.speed) / Math.max(1, v.maxSpeed), 0, 1);
+  const speedAuthority = 1 - speedRatio * 0.38;
+  return clamp(speedAuthority * (v.grip ?? 1), 0.45, 1.12);
+}
+
 function updateVehicle(dt) {
   const v = inVehicle;
   let fwd = joyVec.y;
@@ -2907,7 +2922,7 @@ function updateVehicle(dt) {
 
   if (Math.abs(v.speed) > 0.4) {
     const dir = v.speed > 0 ? 1 : -1;
-    v.group.rotation.y -= v.steer * v.rotSpeed * dt * dir * Math.min(1, Math.abs(v.speed) / 6);
+    v.group.rotation.y -= v.steer * v.rotSpeed * dt * dir * Math.min(1, Math.abs(v.speed) / 6) * getVehicleSteeringAuthority(v);
   }
 
   vehicleForwardScratch.set(0, 0, 1).applyQuaternion(v.group.quaternion);
