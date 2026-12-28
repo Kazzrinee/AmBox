@@ -7916,7 +7916,17 @@ async function connectSocket() {
   const statusEl = $('menu-status');
   if (socket && socket.connected) return socket;
   if (socket && socket.active) return socket;
-  if (socketConnecting) return socket;
+  if (socketConnecting && !socket) {
+    return new Promise(resolve => {
+      const startedAt = Date.now();
+      const waitForSocket = () => {
+        if (socket) return resolve(socket);
+        if (!socketConnecting || Date.now() - startedAt >= 10000) return resolve(null);
+        setTimeout(waitForSocket, 25);
+      };
+      waitForSocket();
+    });
+  }
   socketConnecting = true;
 
   try {
