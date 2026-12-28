@@ -64,6 +64,19 @@ try {
 
   const host = await connect(url); sockets.push(host);
 
+  const validCharacter = once(host, 'characterSet');
+  host.emit('setCharacter', { character: 'runner' });
+  assert.equal(await validCharacter, 'runner', 'server should accept a known character ID');
+  const invalidCharacter = once(host, 'characterSet');
+  host.emit('setCharacter', { character: '<script>alert(1)</script>' });
+  assert.equal(await invalidCharacter, 'ghost', 'server should replace unknown character IDs with a safe default');
+  const validCar = once(host, 'carModelSet');
+  host.emit('setCarModel', { carModel: 'supra' });
+  assert.equal(await validCar, 'supra', 'server should accept a known vehicle model ID');
+  const invalidCar = once(host, 'carModelSet');
+  host.emit('setCarModel', { carModel: '../unexpected-model' });
+  assert.equal(await invalidCar, 'e30', 'server should replace unknown vehicle IDs with a safe default');
+
   const rttAcknowledgement = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Timed out waiting for perfPing acknowledgement')), 5000);
     host.emit('perfPing', { clientTime: Date.now() }, acknowledgement => {
@@ -77,6 +90,30 @@ try {
   const legacyLoaded = once(host, 'profileLoaded');
   host.emit('loginProfile', { username: 'Legacy', password: 'oldpass' });
   assert.equal((await legacyLoaded).username, 'Legacy', 'existing plaintext accounts should remain able to log in');
+  const sanitizedProfile = once(host, 'profileSaved');
+  host.emit('saveProfile', {
+    username: 'Legacy', money: 600, kills: 0, level: 1,
+    unlockedCars: ['supra', '../invalid-model', 'supra'],
+    character: '<script>alert(1)</script>',
+    carModel: '../invalid-model'
+  });
+  const savedAvatar = await sanitizedProfile;
+  assert.equal(savedAvatar.character, 'ghost', 'profile saves should reject unknown character IDs');
+  assert.equal(savedAvatar.carModel, 'e30', 'profile saves should reject unknown vehicle model IDs');
+  assert.deepEqual(savedAvatar.unlockedCars, ['supra'],
+    'profile saves should keep only unique, known vehicle model IDs');
+
+  const deniedSystemUpdate = once(host, 'worldError');
+  host.emit('updateWorld', { code: 'HILL01', name: 'System World Takeover' });
+  assert.match(await deniedSystemUpdate, /pemilik akun/i,
+    'system worlds must not be editable by ordinary authenticated players');
+  const systemWorldJoined = once(host, 'roomJoined');
+  host.emit('joinWorld', { code: 'HILL01' });
+  const systemWorld = await systemWorldJoined;
+  assert.equal(systemWorld.name, 'Hillside Anime Town',
+    'rejected system-world updates must not change saved world data');
+  host.emit('leaveWorld');
+
 
   for (const username of ['constructor', '__proto__']) {
     const denied = once(host, 'profileError');
@@ -96,6 +133,10 @@ try {
   host.emit('createWorld', { name: 'Capacity Test', maxPlayers: 2 });
   const world = await created;
   await hostJoined;
+  const ownerUpdated = once(host, 'worldUpdated');
+  host.emit('updateWorld', { code: world.code, name: 'Capacity Test Updated' });
+  assert.equal((await ownerUpdated).name, 'Capacity Test Updated',
+    'the authenticated owner should still be able to edit their own world');
 
   const guest = await connect(url); sockets.push(guest);
   const guestJoined = once(guest, 'roomJoined');

@@ -305,6 +305,9 @@ function moveSocketToRoom(socket, roomCode) {
 }
 
 // ================= SOCKET CONNECTION =================
+const VALID_CHARACTER_IDS = new Set(['jett', 'ghost', 'tank', 'runner', 'medic']);
+const VALID_CAR_MODEL_IDS = new Set(['e30', 'supra', 'hellcat']);
+
 const isPlainObject = value => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -312,8 +315,10 @@ const isPlainObject = value => {
 };
 io.on('connection', (socket) => {
   const qName = String(socket.handshake.query.name || 'Player').slice(0, 16);
-  const qChar = String(socket.handshake.query.character || 'ghost');
-  const qCar = String(socket.handshake.query.carModel || 'e30');
+  const requestedCharacter = String(socket.handshake.query.character || 'ghost');
+  const requestedCar = String(socket.handshake.query.carModel || 'e30');
+  const qChar = VALID_CHARACTER_IDS.has(requestedCharacter) ? requestedCharacter : 'ghost';
+  const qCar = VALID_CAR_MODEL_IDS.has(requestedCar) ? requestedCar : 'e30';
 
   players.set(socket.id, {
     id: socket.id,
@@ -417,8 +422,15 @@ io.on('connection', (socket) => {
     const p = profiles[key];
     p.money = Math.max(0, Math.min(999999999, Number(data.money) || 0)); p.kills = Math.max(0, Math.min(999999999, Number(data.kills) || 0)); p.level = Math.max(1, Math.min(9999, Number(data.level) || 1));
     p.unlockedWeapons = Array.isArray(data.unlockedWeapons) ? data.unlockedWeapons.slice(0, 12).map(String) : (p.unlockedWeapons || ['pistol']);
-    p.unlockedCars = Array.isArray(data.unlockedCars) ? data.unlockedCars.slice(0, 12).map(String) : (p.unlockedCars || ['e30', 'supra', 'hellcat']);
-    p.character = String(data.character || p.character || 'ghost').slice(0, 24); p.carModel = String(data.carModel || p.carModel || 'e30').slice(0, 24);
+    p.unlockedCars = Array.isArray(data.unlockedCars)
+      ? [...new Set(data.unlockedCars.filter(id => typeof id === 'string' && VALID_CAR_MODEL_IDS.has(id)))].slice(0, 12)
+      : (Array.isArray(p.unlockedCars) ? p.unlockedCars.filter(id => VALID_CAR_MODEL_IDS.has(id)) : ['e30', 'supra', 'hellcat']);
+    const requestedCharacter = String(data.character || '');
+    const requestedCarModel = String(data.carModel || '');
+    p.character = VALID_CHARACTER_IDS.has(requestedCharacter)
+      ? requestedCharacter : (VALID_CHARACTER_IDS.has(p.character) ? p.character : 'ghost');
+    p.carModel = VALID_CAR_MODEL_IDS.has(requestedCarModel)
+      ? requestedCarModel : (VALID_CAR_MODEL_IDS.has(p.carModel) ? p.carModel : 'e30');
     p.speedMultiplier = Math.max(0.5, Math.min(3, Number(data.speedMultiplier) || 1)); p.maxHp = Math.max(1, Math.min(500, Number(data.maxHp) || 100)); p.updatedAt = Date.now();
     saveProfiles(); socket.emit('profileSaved', publicProfile(p));
   });
@@ -517,9 +529,8 @@ io.on('connection', (socket) => {
     if (!worlds[c]) return;
     const me = players.get(socket.id);
     const world = worlds[c];
-    const isSystemWorld = world.creator === 'System';
     const ownsWorld = !!me?.accountKey && world.creatorAccountKey === me.accountKey;
-    if (!isSystemWorld && !ownsWorld) {
+    if (!ownsWorld) {
       return socket.emit('worldError', 'Hanya pemilik akun pembuat dunia yang dapat mengubah dunia ini');
     }
 
@@ -590,7 +601,8 @@ io.on('connection', (socket) => {
   on('setCharacter', ({ character }) => {
     const p = players.get(socket.id);
     if (p) {
-      p.character = String(character || 'ghost');
+      const requested = String(character || 'ghost');
+      p.character = VALID_CHARACTER_IDS.has(requested) ? requested : 'ghost';
       socket.emit('characterSet', p.character);
     }
   });
@@ -598,7 +610,8 @@ io.on('connection', (socket) => {
   on('setCarModel', ({ carModel }) => {
     const p = players.get(socket.id);
     if (p) {
-      p.carModel = String(carModel || 'e30');
+      const requested = String(carModel || 'e30');
+      p.carModel = VALID_CAR_MODEL_IDS.has(requested) ? requested : 'e30';
       socket.emit('carModelSet', p.carModel);
     }
   });
