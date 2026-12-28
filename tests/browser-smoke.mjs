@@ -75,6 +75,24 @@ try {
       'chat content should remain literal text');
     assert.ok(safeChat.text.includes('<img src=x onerror=alert(1)>'),
       'sender names must also be rendered as literal text');
+    const muteResult = await page.evaluate(() => {
+      window.__AMBOX_TEST__.renderRoomChatForTest([{
+        senderName: 'Muted User', senderCode: 'AMB-MUTE', text: 'hide this message', createdAt: Date.now()
+      }]);
+      document.querySelector('.room-chat-mute')?.click();
+      const hiddenCount = document.querySelectorAll('[data-sender-code="AMB-MUTE"]').length;
+      window.__AMBOX_TEST__.renderRoomChatForTest([{
+        senderName: 'Muted User', senderCode: 'AMB-MUTE', text: 'hide future messages', createdAt: Date.now()
+      }]);
+      return {
+        hiddenCount,
+        visibleCount: document.querySelectorAll('[data-sender-code="AMB-MUTE"]').length,
+        saved: JSON.parse(localStorage.getItem('ambox_room_chat_mutes_v1') || '[]')
+      };
+    });
+    assert.equal(muteResult.hiddenCount, 0, 'muting should remove existing messages from that sender');
+    assert.equal(muteResult.visibleCount, 0, 'muted sender messages should stay hidden');
+    assert.ok(muteResult.saved.includes('AMB-MUTE'), 'mute preferences should persist locally');
     assert.equal(await page.evaluate(() => {
       const canvas = document.querySelector('#game-canvas');
       if (!canvas) return true;
