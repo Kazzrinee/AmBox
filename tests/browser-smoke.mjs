@@ -49,6 +49,19 @@ try {
     assert.equal(crossingState.crossings.length, 4, 'desktop High should create four crossing pedestrians');
     assert.ok(crossingState.crossings.every(pedestrian => pedestrian.crossing && pedestrian.position > -7.6),
       'pedestrians should begin moving across the crosswalk');
+    const pedestrianYield = await page.evaluate(() => window.__AMBOX_TEST__.testTrafficPedestrianYield());
+    assert.ok(pedestrianYield.approaching > 0 && pedestrianYield.approaching < 10,
+      'traffic should slow when an active pedestrian is approaching its lane');
+    assert.equal(pedestrianYield.noActiveCrossing, 10,
+      'traffic should not yield to pedestrians who are waiting');
+    assert.equal(pedestrianYield.noLaneConflict, 10,
+      'traffic should not yield to pedestrians outside its crossing path');
+    assert.equal(pedestrianYield.nearCrosswalk, 0,
+      'traffic should stop before an active pedestrian crossing');
+    assert.equal(pedestrianYield.passedCrosswalk, 10,
+      'traffic should not brake for a crossing it has already passed');
+    assert.equal(pedestrianYield.finite, true,
+      'pedestrian yield speed should remain finite');
     const trafficFollowing = await page.evaluate(() => window.__AMBOX_TEST__.testTrafficFollowing());
     assert.ok(trafficFollowing.followingSpeed > 0 && trafficFollowing.followingSpeed < 10,
       'traffic should reduce speed when following a vehicle in the same lane');
