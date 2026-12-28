@@ -299,6 +299,9 @@ io.on('connection', (socket) => {
     roomCode: null,
     accountKey: null,
     lastMoveAt: 0,
+    lastShootAt: 0,
+    lastAbilityAt: 0,
+    lastMissionAt: 0,
     lastHitAt: 0
   });
 
@@ -529,20 +532,22 @@ io.on('connection', (socket) => {
   });
 
   // ================= KARAKTER & MOBIL =================
-  socket.on('setCharacter', ({ character }) => {
+  socket.on('setCharacter', ({ character } = {}) => {
     const p = players.get(socket.id);
-    if (p) {
-      p.character = String(character || 'ghost');
-      socket.emit('characterSet', p.character);
-    }
+    if (!p) return;
+    const allowed = ['jett', 'ghost', 'tank', 'runner', 'medic'];
+    if (!allowed.includes(character)) return socket.emit('gameplayError', 'Karakter tidak valid');
+    p.character = character;
+    socket.emit('characterSet', p.character);
   });
 
-  socket.on('setCarModel', ({ carModel }) => {
+  socket.on('setCarModel', ({ carModel } = {}) => {
     const p = players.get(socket.id);
-    if (p) {
-      p.carModel = String(carModel || 'e30');
-      socket.emit('carModelSet', p.carModel);
-    }
+    if (!p) return;
+    const allowed = ['e30', 'supra', 'hellcat'];
+    if (!allowed.includes(carModel)) return socket.emit('gameplayError', 'Model mobil tidak valid');
+    p.carModel = carModel;
+    socket.emit('carModelSet', p.carModel);
   });
 
   // ================= GAMEPLAY SYNC =================
@@ -559,14 +564,34 @@ io.on('connection', (socket) => {
 
   socket.on('shoot', (data = {}) => {
     const p = players.get(socket.id);
-    if (!p || !p.roomCode) return;
-    socket.to(p.roomCode).emit('playerShoot', [socket.id, data]);
+    if (!p || !p.roomCode || !data || typeof data !== 'object' || Array.isArray(data)) return;
+    const now = Date.now();
+    if (now - p.lastShootAt < 60) return;
+    const values = ['x', 'y', 'z', 'dx', 'dy', 'dz'];
+    if (!values.every(key => Number.isFinite(data[key]) && Math.abs(data[key]) <= 100000)) return;
+    const directionLength = Math.hypot(data.dx, data.dy, data.dz);
+    if (directionLength < 0.5 || directionLength > 1.5) return;
+    p.lastShootAt = now;
+    const safeShot = { x: data.x, y: data.y, z: data.z, dx: data.dx, dy: data.dy, dz: data.dz };
+    socket.to(p.roomCode).emit('playerShoot', [socket.id, safeShot]);
   });
 
   socket.on('useAbility', (data = {}) => {
     const p = players.get(socket.id);
-    if (!p || !p.roomCode) return;
-    socket.to(p.roomCode).emit('playerAbility', [socket.id, data]);
+    if (!p || !p.roomCode || !data || typeof data !== 'object' || Array.isArray(data)) return;
+    const now = Date.now();
+    if (now - p.lastAbilityAt < 500) return;
+    const allowed = ['jett', 'ghost', 'tank', 'runner', 'medic'];
+    if (!allowed.includes(data.ability)) return;
+    const safeAbility = { ability: data.ability };
+    for (const key of ['x', 'y', 'z']) {
+      if (data[key] !== undefined) {
+        if (!Number.isFinite(data[key]) || Math.abs(data[key]) > 100000) return;
+        safeAbility[key] = data[key];
+      }
+    }
+    p.lastAbilityAt = now;
+    socket.to(p.roomCode).emit('playerAbility', [socket.id, safeAbility]);
   });
 
   socket.on('hit', ({ targetId, damage }) => {
@@ -614,7 +639,10 @@ io.on('connection', (socket) => {
 
   socket.on('missionComplete', (missionId) => {
     const p = players.get(socket.id);
-    if (!p || !p.roomCode) return;
+    if (!p || !p.roomCode || typeof missionId !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(missionId)) return;
+    const now = Date.now();
+    if (now - p.lastMissionAt < 1000) return;
+    p.lastMissionAt = now;
     io.to(p.roomCode).emit('missionDone', { id: socket.id, missionId });
   });
 
