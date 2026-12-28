@@ -2163,6 +2163,14 @@ function limitTrafficSpeedForSignal(car, targetSpeed, distanceToStop) {
   return Math.min(targetSpeed, signalSpeed);
 }
 
+function shouldTrafficProceedOnYellow(car, distanceToStop) {
+  // Stop when comfortable braking remains possible; otherwise clear the junction.
+  if (distanceToStop <= 0) return true;
+  const comfortableDeceleration = 7.5;
+  const stoppingDistance = (car.speed * car.speed) / (2 * comfortableDeceleration) + 1;
+  return distanceToStop <= stoppingDistance;
+}
+
 function updateAmbientTraffic(dt) {
   if (!ambientTraffic) return;
   updateDowntownTrafficSignal(dt);
@@ -2176,20 +2184,23 @@ function updateAmbientTraffic(dt) {
     const car = cars[i];
     const position = car.axis === 'z' ? car.z : car.x;
     const distanceToStop = car.direction > 0 ? 6.6 - position : position + 6.6;
-    const greenForLane = phase.axis === car.axis && phase.aspect === 'green';
+    const signalForLane = phase.axis === car.axis ? phase.aspect : 'red';
+    const greenForLane = signalForLane === 'green';
+    const yellowProceed = signalForLane === 'yellow' && shouldTrafficProceedOnYellow(car, distanceToStop);
     let targetSpeed = Math.min(
       getTrafficFollowingSpeed(car, cars),
       getTrafficPedestrianYieldSpeed(car, ambientCrossingPedestrians)
     );
 
-    // Berhenti sebelum garis henti; kendaraan yang sudah masuk simpang tetap mengosongkannya.
-    if (!greenForLane) {
+    // Lampu kuning: berhenti jika masih aman, lanjut jika sudah terlalu dekat.
+    // Batas pedestrian dan kendaraan di depan tetap berlaku pada kedua kondisi.
+    if (!greenForLane && !yellowProceed) {
       targetSpeed = limitTrafficSpeedForSignal(car, targetSpeed, distanceToStop);
     }
 
     const acceleration = targetSpeed < car.speed ? 9 : 3.5;
     car.speed += clamp(targetSpeed - car.speed, -acceleration * dt, acceleration * dt);
-    if (!greenForLane && distanceToStop <= 0.45 && distanceToStop > 0) car.speed = 0;
+    if (!greenForLane && !yellowProceed && distanceToStop <= 0.45 && distanceToStop > 0) car.speed = 0;
 
     if (car.axis === 'z') car.z += car.direction * car.speed * dt;
     else car.x += car.direction * car.speed * dt;
@@ -2446,6 +2457,17 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         approaching, noActiveCrossing, noLaneConflict, nearCrosswalk, passedCrosswalk,
         finite: [approaching, noActiveCrossing, noLaneConflict, nearCrosswalk, passedCrosswalk]
           .every(Number.isFinite)
+      };
+    },
+    testTrafficYellowDecision() {
+      const approaching = shouldTrafficProceedOnYellow({ speed: 10 }, 15);
+      const dilemmaZone = shouldTrafficProceedOnYellow({ speed: 10 }, 5);
+      const slowFar = shouldTrafficProceedOnYellow({ speed: 2 }, 3);
+      const slowNear = shouldTrafficProceedOnYellow({ speed: 2 }, 0.8);
+      const beyondLine = shouldTrafficProceedOnYellow({ speed: 4 }, -1);
+      return {
+        approaching, dilemmaZone, slowFar, slowNear, beyondLine,
+        finite: [approaching, dilemmaZone, slowFar, slowNear, beyondLine].every(value => typeof value === 'boolean')
       };
     },
     testTrafficSignalYieldPriority() {
