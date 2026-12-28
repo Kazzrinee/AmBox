@@ -64,17 +64,6 @@ try {
 
   const host = await connect(url); sockets.push(host);
 
-  const deniedSystemUpdate = once(host, 'worldError');
-  host.emit('updateWorld', { code: 'HILL01', name: 'System World Takeover' });
-  assert.match(await deniedSystemUpdate, /pemilik akun/i,
-    'system worlds must not be editable by ordinary authenticated players');
-  const systemWorldJoined = once(host, 'roomJoined');
-  host.emit('joinWorld', { code: 'HILL01' });
-  const systemWorld = await systemWorldJoined;
-  assert.equal(systemWorld.name, 'Hillside Anime Town',
-    'rejected system-world updates must not change saved world data');
-  host.emit('leaveWorld');
-
   const validCharacter = once(host, 'characterSet');
   host.emit('setCharacter', { character: 'runner' });
   assert.equal(await validCharacter, 'runner', 'server should accept a known character ID');
@@ -101,6 +90,18 @@ try {
   const legacyLoaded = once(host, 'profileLoaded');
   host.emit('loginProfile', { username: 'Legacy', password: 'oldpass' });
   assert.equal((await legacyLoaded).username, 'Legacy', 'existing plaintext accounts should remain able to log in');
+
+  const deniedSystemUpdate = once(host, 'worldError');
+  host.emit('updateWorld', { code: 'HILL01', name: 'System World Takeover' });
+  assert.match(await deniedSystemUpdate, /pemilik akun/i,
+    'system worlds must not be editable by ordinary authenticated players');
+  const systemWorldJoined = once(host, 'roomJoined');
+  host.emit('joinWorld', { code: 'HILL01' });
+  const systemWorld = await systemWorldJoined;
+  assert.equal(systemWorld.name, 'Hillside Anime Town',
+    'rejected system-world updates must not change saved world data');
+  host.emit('leaveWorld');
+
 
   for (const username of ['constructor', '__proto__']) {
     const denied = once(host, 'profileError');
