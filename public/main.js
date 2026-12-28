@@ -2661,6 +2661,22 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         highTouch: getShadowQualityProfile('high', true)
       };
     },
+    testDowntownSidewalkLayout() {
+      const segments = getDowntownSidewalkSegments();
+      const axes = new Set(segments.map(segment => segment.axis));
+      return {
+        count: segments.length,
+        hasNorthSouth: axes.has('z'),
+        hasEastWest: axes.has('x'),
+        finite: segments.every(segment =>
+          Number.isFinite(segment.x) && Number.isFinite(segment.z) &&
+          Number.isFinite(segment.rotation)
+        ),
+        bounds: segments.every(segment =>
+          Math.abs(segment.x) <= 200 && Math.abs(segment.z) <= 200
+        )
+      };
+    },
     testAtmosphereVisualLayers() {
       const names = advancedGraphicsGroup
         ? advancedGraphicsGroup.children.map(object => object.name).filter(Boolean)
@@ -3171,6 +3187,66 @@ function buildDowntownCrosswalks() {
   stripes.receiveShadow = false;
   worldGroup.add(stripes);
 }
+function getDowntownSidewalkSegments() {
+  const segments = [];
+  const halfLength = 200;
+  const segmentLength = 10;
+  const sidewalkOffset = 8.8;
+  for (let side = -1; side <= 1; side += 2) {
+    for (let index = 0; index < halfLength * 2 / segmentLength; index++) {
+      const along = -halfLength + segmentLength * (index + 0.5);
+      segments.push({ x: side * sidewalkOffset, z: along, rotation: 0, axis: 'z' });
+      segments.push({ x: along, z: side * sidewalkOffset, rotation: Math.PI / 2, axis: 'x' });
+    }
+  }
+  return segments;
+}
+
+function buildDowntownSidewalks() {
+  const segments = getDowntownSidewalkSegments();
+  const slabMaterial = new THREE.MeshStandardMaterial({
+    color: 0x737b86, roughness: 0.94, metalness: 0.02
+  });
+  const curbMaterial = new THREE.MeshStandardMaterial({
+    color: 0xa5aab0, roughness: 0.88, metalness: 0.02
+  });
+  const slabs = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(3.2, 0.16, 9.92), slabMaterial, segments.length
+  );
+  const curbs = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.22, 0.3, 9.92), curbMaterial, segments.length
+  );
+  const transform = new THREE.Object3D();
+
+  segments.forEach((segment, index) => {
+    transform.position.set(segment.x, 0.08, segment.z);
+    transform.rotation.set(0, segment.rotation, 0);
+    transform.scale.set(1, 1, 1);
+    transform.updateMatrix();
+    slabs.setMatrixAt(index, transform.matrix);
+
+    const curbOffset = segment.axis === 'z'
+      ? Math.sign(segment.x) * -1.62
+      : Math.sign(segment.z) * -1.62;
+    transform.position.set(
+      segment.x + (segment.axis === 'z' ? curbOffset : 0),
+      0.22,
+      segment.z + (segment.axis === 'x' ? curbOffset : 0)
+    );
+    transform.updateMatrix();
+    curbs.setMatrixAt(index, transform.matrix);
+  });
+
+  for (const batch of [slabs, curbs]) {
+    batch.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    batch.instanceMatrix.needsUpdate = true;
+    batch.castShadow = false;
+    batch.receiveShadow = true;
+    worldGroup.add(batch);
+  }
+  return { segments: segments.length, slabInstances: slabs.count, curbInstances: curbs.count };
+}
+
 function buildDowntownMap() {
   // Metro kota padat (malam / neon)
   addRoadStrip(0, 0, 14, 400, 0x20232b);
@@ -3178,6 +3254,7 @@ function buildDowntownMap() {
   addRoadLine(0, 0, 0.35, 400, 0xffd166);
   addRoadLine(-6.6, 0, 0.2, 400, 0xdddddd);
   addRoadLine(6.6, 0, 0.2, 400, 0xdddddd);
+  buildDowntownSidewalks();
   buildDowntownCrosswalks();
   buildDowntownTrafficSignals();
 
