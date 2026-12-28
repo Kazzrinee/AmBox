@@ -603,6 +603,7 @@ let particles = [];
 let casings = [];
 let vehicleSurfaceParticles = [];
 let vehicleTireMarks = [];
+let vehicleTireMarkPool = [];
 let vehicleSurfaceParticleGeometry = null;
 let vehicleSurfaceParticleMaterials = null;
 let vehicleTireMarkGeometry = null;
@@ -2707,6 +2708,37 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         asphaltTraction
       };
     },
+    testVehicleTireMarkPooling() {
+      const previousActive = vehicleTireMarks;
+      const previousPool = vehicleTireMarkPool;
+      vehicleTireMarks = [];
+      vehicleTireMarkPool = [];
+      const testCar = {
+        group: { position: new THREE.Vector3(0, 0, 0), rotation: { y: 0 } }
+      };
+      try {
+        spawnVehicleTireMarks(testCar);
+        const originalMeshes = vehicleTireMarks.map(mark => mark.mesh);
+        const originalMaterials = vehicleTireMarks.map(mark => mark.mesh.material);
+        updateVehicleSurfaceEffectObjects(3);
+        const pooledAfterExpiry = vehicleTireMarkPool.length;
+        spawnVehicleTireMarks(testCar);
+        return {
+          pooledAfterExpiry,
+          reusedMeshes: vehicleTireMarks.filter(mark => originalMeshes.includes(mark.mesh)).length,
+          reusedMaterials: vehicleTireMarks.filter(mark => originalMaterials.includes(mark.mesh.material)).length,
+          activeCount: vehicleTireMarks.length,
+          finite: vehicleTireMarks.every(mark => Number.isFinite(mark.life))
+        };
+      } finally {
+        for (const mark of [...vehicleTireMarks, ...vehicleTireMarkPool]) {
+          scene.remove(mark.mesh);
+          mark.mesh.material.dispose();
+        }
+        vehicleTireMarks = previousActive;
+        vehicleTireMarkPool = previousPool;
+      }
+    },
     testVehicleSurfaceFX() {
       const fastCorner = { speed: 29, maxSpeed: 30, grip: 1, steer: 1 };
       const slowCorner = { speed: 5, maxSpeed: 30, grip: 1, steer: 1 };
@@ -3377,6 +3409,19 @@ function spawnVehicleSurfaceParticle(v, kind) {
   });
 }
 
+function createVehicleTireMark() {
+  const mesh = new THREE.Mesh(
+    vehicleTireMarkGeometry,
+    new THREE.MeshBasicMaterial({
+      color: 0x292a2c,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false
+    })
+  );
+  return { mesh, life: 2.1, maxLife: 2.1 };
+}
+
 function spawnVehicleTireMarks(v) {
   const limits = getVehicleSurfaceFxLimits();
   ensureVehicleSurfaceFxResources();
@@ -3384,20 +3429,17 @@ function spawnVehicleTireMarks(v) {
   const cosYaw = Math.cos(yawRot);
   const sinYaw = Math.sin(yawRot);
   for (const side of [-1, 1]) {
+    let mark;
     if (vehicleTireMarks.length >= limits.tireMarks) {
-      const oldest = vehicleTireMarks.shift();
-      scene.remove(oldest.mesh);
-      oldest.mesh.material.dispose();
+      mark = vehicleTireMarks.shift();
+    } else if (vehicleTireMarkPool.length) {
+      mark = vehicleTireMarkPool.pop();
+      scene.add(mark.mesh);
+    } else {
+      mark = createVehicleTireMark();
+      scene.add(mark.mesh);
     }
-    const mesh = new THREE.Mesh(
-      vehicleTireMarkGeometry,
-      new THREE.MeshBasicMaterial({
-        color: 0x292a2c,
-        transparent: true,
-        opacity: 0.24,
-        depthWrite: false
-      })
-    );
+    const mesh = mark.mesh;
     const localX = side * 0.62;
     const localZ = -1.08;
     mesh.position.set(
@@ -3406,8 +3448,10 @@ function spawnVehicleTireMarks(v) {
       v.group.position.z - localX * sinYaw + localZ * cosYaw
     );
     mesh.rotation.y = yawRot;
-    scene.add(mesh);
-    vehicleTireMarks.push({ mesh, life: 2.1, maxLife: 2.1 });
+    mesh.material.opacity = 0.24;
+    mark.life = 2.1;
+    mark.maxLife = 2.1;
+    vehicleTireMarks.push(mark);
   }
 }
 
@@ -3444,8 +3488,8 @@ function updateVehicleSurfaceEffectObjects(dt) {
     mark.mesh.material.opacity = 0.24 * Math.max(0, mark.life / mark.maxLife);
     if (mark.life <= 0) {
       scene.remove(mark.mesh);
-      mark.mesh.material.dispose();
       vehicleTireMarks.splice(i, 1);
+      vehicleTireMarkPool.push(mark);
     }
   }
 }
@@ -3453,11 +3497,12 @@ function updateVehicleSurfaceEffectObjects(dt) {
 function clearVehicleSurfaceEffects() {
   for (const particle of vehicleSurfaceParticles) scene?.remove(particle.mesh);
   vehicleSurfaceParticles.length = 0;
-  for (const mark of vehicleTireMarks) {
+  for (const mark of [...vehicleTireMarks, ...vehicleTireMarkPool]) {
     scene?.remove(mark.mesh);
     mark.mesh.material.dispose();
   }
   vehicleTireMarks.length = 0;
+  vehicleTireMarkPool.length = 0;
   vehicleSurfaceParticleGeometry?.dispose();
   vehicleSurfaceParticleGeometry = null;
   if (vehicleSurfaceParticleMaterials) {

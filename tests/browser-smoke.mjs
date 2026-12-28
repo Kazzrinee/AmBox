@@ -193,6 +193,17 @@ try {
     assert.equal(surfaceFx.slowAsphalt, 'none');
     assert.ok(surfaceFx.limits.particles <= 40 && surfaceFx.limits.tireMarks <= 64,
       'surface visual effects should stay within bounded particle and tire-mark pools');
+    const tireMarkPool = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleTireMarkPooling());
+    assert.equal(tireMarkPool.pooledAfterExpiry, 2,
+      'expired tire marks should move into the reusable pool');
+    assert.equal(tireMarkPool.reusedMeshes, 2,
+      'new tire marks should reuse pooled meshes');
+    assert.equal(tireMarkPool.reusedMaterials, 2,
+      'new tire marks should reuse pooled materials');
+    assert.equal(tireMarkPool.activeCount, 2,
+      'recycled tire marks should return to the active list');
+    assert.equal(tireMarkPool.finite, true,
+      'recycled tire mark state should remain finite');
 
     await page.locator('#btn-pause').click();
     await page.locator('#ambox-pause-overlay').waitFor({ state: 'visible' });
