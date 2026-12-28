@@ -664,6 +664,11 @@ io.on('connection', (socket) => {
     moveSocketToRoom(socket, c);
   });
 
+  on('requestRoomChatHistory', () => {
+    const p = players.get(socket.id);
+    if (p?.roomCode && worlds[p.roomCode]) socket.emit('roomChatHistory', getRoomChatMessages(p.roomCode));
+  });
+
   on('sendRoomMessage', ({ text }) => {
     const p = players.get(socket.id);
     if (!p?.roomCode || !worlds[p.roomCode]) {
@@ -712,6 +717,7 @@ io.on('connection', (socket) => {
     socket.to(prev).emit('playerLeave', socket.id);
     p.roomCode = null;
     socket.emit('roomChatHistory', []);
+    socket.emit('roomLeft');
     broadcastRooms();
     broadcastPresence();
   });
