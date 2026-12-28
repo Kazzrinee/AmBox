@@ -1319,13 +1319,14 @@ function createRig(opts = {}) {
 }
 
 function animateRigWalk(rig, dt, speed, aiming = false) {
+  const now = performance.now();
   const moving = speed > 0.12;
   const blend = 1 - Math.exp(-dt * 12);
   if (moving) rig.phase += dt * (4.5 + Math.min(speed, 14) * 0.9);
   const stride = moving ? Math.min(0.82, speed * 0.075) : 0;
   const swing = Math.sin(rig.phase) * stride;
   const bob = moving ? Math.abs(Math.sin(rig.phase * 2)) * 0.045 : 0;
-  const idle = Math.sin(performance.now() * 0.0017 + rig.phase) * 0.012;
+  const idle = Math.sin(now * 0.0017 + rig.phase) * 0.012;
 
   rig.legL.rotation.x = THREE.MathUtils.lerp(rig.legL.rotation.x, swing, blend);
   rig.legR.rotation.x = THREE.MathUtils.lerp(rig.legR.rotation.x, -swing, blend);
@@ -1351,16 +1352,17 @@ function animateRigWalk(rig, dt, speed, aiming = false) {
   rig.torso.position.y = 0.11 + bob + (moving ? 0 : idle * 0.35);
   rig.torso.rotation.y = THREE.MathUtils.lerp(rig.torso.rotation.y, moving ? Math.sin(rig.phase) * 0.045 : idle * 0.35, blend);
   rig.torso.rotation.z = THREE.MathUtils.lerp(rig.torso.rotation.z, moving ? -Math.sin(rig.phase) * 0.035 : 0, blend);
-  rig.head.rotation.y = THREE.MathUtils.lerp(rig.head.rotation.y, Math.sin(performance.now() * 0.0007 + rig.phase) * 0.025, blend);
+  rig.head.rotation.y = THREE.MathUtils.lerp(rig.head.rotation.y, Math.sin(now * 0.0007 + rig.phase) * 0.025, blend);
 
   if (rig.blades?.length) {
-    const t = performance.now() * 0.003;
-    rig.blades.forEach((b, i) => {
-      b.position.y = 1.05 + Math.sin(t + i * 2) * 0.14;
-      b.rotation.y = t * 1.6 + i;
-      b.position.x = 0.56 + Math.cos(t + i) * 0.1;
-      b.position.z = 0.08 - i * 0.2 + Math.sin(t + i) * 0.08;
-    });
+    const t = now * 0.003;
+    for (let i = 0; i < rig.blades.length; i++) {
+      const blade = rig.blades[i];
+      blade.position.y = 1.05 + Math.sin(t + i * 2) * 0.14;
+      blade.rotation.y = t * 1.6 + i;
+      blade.position.x = 0.56 + Math.cos(t + i) * 0.1;
+      blade.position.z = 0.08 - i * 0.2 + Math.sin(t + i) * 0.08;
+    }
   }
 
   if (rig.flinch > 0) {
