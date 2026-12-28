@@ -282,6 +282,11 @@ function moveSocketToRoom(socket, roomCode) {
 }
 
 // ================= SOCKET CONNECTION =================
+const isPlainObject = value => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
 io.on('connection', (socket) => {
   const qName = String(socket.handshake.query.name || 'Player').slice(0, 16);
   const qChar = String(socket.handshake.query.character || 'ghost');
@@ -305,6 +310,17 @@ io.on('connection', (socket) => {
     lastHitAt: 0
   });
 
+  // Drop malformed payloads and contain synchronous handler failures per socket event.
+  const on = (event, handler, isValid = isPlainObject) => socket.on(event, payload => {
+    if (!isValid(payload)) return;
+    try {
+      handler(payload);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(JSON.stringify({ event: 'socket_handler_error', name: event, message }));
+    }
+  });
+
   // Friend codes are registered only after account authentication.
 
   // Kirim daftar dunia/server langsung saat connect biar tidak pernah kosong
@@ -319,7 +335,7 @@ io.on('connection', (socket) => {
     if (profile.code) codeToSocket.set(profile.code, socket.id);
   }
   function emitProfile(key, eventName) { socket.emit(eventName || 'profileLoaded', publicProfile(profiles[key])); broadcastPresence(); }
-  socket.on('authenticateProfile', ({ username, password, code } = {}) => {
+  on('authenticateProfile', ({ username, password, code } = {}) => {
     const uname = String(username || '').trim().slice(0, 14);
     const pass = String(password || '');
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
@@ -336,7 +352,7 @@ io.on('connection', (socket) => {
     }
     attachProfile(key, profile); saveProfiles(); emitProfile(key, 'profileLoaded');
   });
-  socket.on('registerProfile', ({ username, password, code } = {}) => {
+  on('registerProfile', ({ username, password, code } = {}) => {
     const uname = String(username || '').trim().slice(0, 14); const pass = String(password || '');
     if (!/^[a-zA-Z0-9_]{3,14}$/.test(uname)) return socket.emit('profileError', 'Username harus 3–14 karakter (huruf, angka, _)');
     if (pass.length < 3 || pass.length > 128) return socket.emit('profileError', 'Password tidak valid');
@@ -345,18 +361,18 @@ io.on('connection', (socket) => {
     profiles[key] = { username: uname, password: hashPassword(pass), code: ucode || ('AMB-' + genServerCode().slice(0, 4)), money: 500, kills: 0, level: 1, unlockedWeapons: ['pistol'], unlockedCars: ['e30', 'supra', 'hellcat'], character: qChar, carModel: qCar, speedMultiplier: 1, maxHp: 100, updatedAt: Date.now() };
     attachProfile(key, profiles[key]); saveProfiles(); emitProfile(key, 'profileSaved');
   });
-  socket.on('loginProfile', ({ username, password } = {}) => {
+  on('loginProfile', ({ username, password } = {}) => {
     const key = String(username || '').trim().toLowerCase(); const profile = profiles[key];
     if (!profile || !verifyPassword(password, profile.password || profile.passwordHash || '')) return socket.emit('profileError', 'Akun atau password salah');
     if (!String(profile.password || '').startsWith('scrypt:')) profile.password = hashPassword(password);
     delete profile.passwordHash; attachProfile(key, profile); saveProfiles(); emitProfile(key, 'profileLoaded');
   });
-  socket.on('fetchProfile', ({ username } = {}) => {
+  on('fetchProfile', ({ username } = {}) => {
     const key = String(username || '').trim().toLowerCase();
     if (players.get(socket.id)?.accountKey !== key || !profiles[key]) return socket.emit('profileError', 'Silakan login untuk memuat profil');
     emitProfile(key, 'profileLoaded');
   });
-  socket.on('saveProfile', (data = {}) => {
+  on('saveProfile', (data = {}) => {
     const key = String(data.username || '').trim().toLowerCase();
     if (!key || players.get(socket.id)?.accountKey !== key || !profiles[key]) return socket.emit('profileError', 'Sesi akun tidak valid');
     const p = profiles[key];
@@ -368,7 +384,7 @@ io.on('connection', (socket) => {
     saveProfiles(); socket.emit('profileSaved', publicProfile(p));
   });
   // ================= TEMAN =================
-  socket.on('lookupFriend', ({ code }) => {
+  on('lookupFriend', ({ code }) => {
     const c = String(code || '').toUpperCase();
     const sid = codeToSocket.get(c);
     const online = !!sid;
@@ -394,7 +410,7 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('watchFriend', ({ code }) => {
+  on('watchFriend', ({ code }) => {
     const c = String(code || '').toUpperCase();
     const sid = codeToSocket.get(c);
     const online = !!sid;
@@ -408,7 +424,7 @@ io.on('connection', (socket) => {
     socket.emit('friendStatus', { code: c, username: name, online, roomCode });
   });
 
-  socket.on('inviteFriend', ({ code, roomCode }) => {
+  on('inviteFriend', ({ code, roomCode }) => {
     const c = String(code || '').toUpperCase();
     const targetSid = codeToSocket.get(c);
     if (!targetSid) return;
@@ -423,7 +439,7 @@ io.on('connection', (socket) => {
   });
 
   // ================= DUNIA / SERVER =================
-  socket.on('createWorld', (cfg = {}) => {
+  on('createWorld', (cfg = {}) => {
     let code = sanitizeCode(cfg.code);
     if (code.length !== 6 || worlds[code]) {
       do { code = genServerCode(); } while (worlds[code]);
@@ -457,7 +473,7 @@ io.on('connection', (socket) => {
     moveSocketToRoom(socket, code);
   });
 
-  socket.on('updateWorld', (cfg = {}) => {
+  on('updateWorld', (cfg = {}) => {
     const c = sanitizeCode(cfg.code);
     if (!worlds[c]) return;
     const me = players.get(socket.id);
@@ -488,7 +504,7 @@ io.on('connection', (socket) => {
     broadcastRooms();
   });
 
-  socket.on('deleteWorld', ({ code }) => {
+  on('deleteWorld', ({ code }) => {
     const c = sanitizeCode(code);
     if (!worlds[c]) return;
     const me = players.get(socket.id);
@@ -502,7 +518,7 @@ io.on('connection', (socket) => {
     broadcastRooms();
   });
 
-  socket.on('joinWorld', ({ code }) => {
+  on('joinWorld', ({ code }) => {
     const c = sanitizeCode(code);
     if (c.length !== 6) {
       return socket.emit('joinError', 'Kode server harus 6 karakter (contoh: A7K2M9)');
@@ -532,7 +548,7 @@ io.on('connection', (socket) => {
   });
 
   // ================= KARAKTER & MOBIL =================
-  socket.on('setCharacter', ({ character }) => {
+  on('setCharacter', ({ character }) => {
     const p = players.get(socket.id);
     if (p) {
       p.character = String(character || 'ghost');
@@ -540,7 +556,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('setCarModel', ({ carModel }) => {
+  on('setCarModel', ({ carModel }) => {
     const p = players.get(socket.id);
     if (p) {
       p.carModel = String(carModel || 'e30');
@@ -549,7 +565,7 @@ io.on('connection', (socket) => {
   });
 
   // ================= GAMEPLAY SYNC =================
-  socket.on('move', (data = {}) => {
+  on('move', (data = {}) => {
     const p = players.get(socket.id);
     if (!p) return;
     const now = Date.now(); if (now - p.lastMoveAt < 25) return; p.lastMoveAt = now;
@@ -560,7 +576,7 @@ io.on('connection', (socket) => {
     if (p.roomCode) socket.to(p.roomCode).emit('playerMove', [socket.id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, inVehicle: p.inVehicle, carModel: p.carModel }]);
   });
 
-  socket.on('shoot', (data = {}) => {
+  on('shoot', (data = {}) => {
     const p = players.get(socket.id);
     if (!p || !p.roomCode || !worlds[p.roomCode] || !data || typeof data !== 'object') return;
     const now = Date.now();
@@ -576,7 +592,7 @@ io.on('connection', (socket) => {
     socket.to(p.roomCode).emit('playerShoot', [socket.id, shot]);
   });
 
-  socket.on('useAbility', (data = {}) => {
+  on('useAbility', (data = {}) => {
     const p = players.get(socket.id);
     if (!p || !p.roomCode || !worlds[p.roomCode] || !data || typeof data !== 'object') return;
     const now = Date.now();
@@ -594,7 +610,7 @@ io.on('connection', (socket) => {
     socket.to(p.roomCode).emit('playerAbility', [socket.id, payload]);
   });
 
-  socket.on('hit', ({ targetId, damage }) => {
+  on('hit', ({ targetId, damage }) => {
     const attacker = players.get(socket.id);
     const target = players.get(targetId);
     if (!attacker || !target || !attacker.roomCode) return;
@@ -639,7 +655,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('missionComplete', (missionId) => {
+  on('missionComplete', (missionId) => {
     const p = players.get(socket.id);
     if (!p || !p.roomCode || !worlds[p.roomCode]) return;
     const now = Date.now();
@@ -647,7 +663,7 @@ io.on('connection', (socket) => {
     if (typeof missionId !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(missionId)) return;
     p.lastMissionAt = now;
     io.to(p.roomCode).emit('missionDone', { id: socket.id, missionId });
-  });
+  }, value => typeof value === 'string');
 
   // ================= DISCONNECT =================
   socket.on('disconnect', () => {
