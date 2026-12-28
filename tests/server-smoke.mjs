@@ -168,7 +168,7 @@ try {
   const watchedStatus = await watchedFriendStatus;
   assert.equal(watchedStatus.code, inviteeProfile.code);
   assert.equal(watchedStatus.online, true, 'friend presence should be delivered to an authenticated watcher');
-  assert.equal(watchedStatus.roomCode, world.code, 'friend presence should include the watched friend current room');
+  assert.equal(watchedStatus.roomCode, null, 'friend presence should not invent a room before the friend joins one');
 
   const friendInvite = once(guest, 'friendInvite');
   host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
@@ -195,6 +195,12 @@ try {
   const guestJoined = once(guest, 'roomJoined');
   guest.emit('joinWorld', { code: world.code });
   await guestJoined;
+  const friendRoomStatus = once(host, 'friendStatus');
+  const hostRoomRefresh = once(host, 'roomJoined');
+  host.emit('joinWorld', { code: world.code });
+  await hostRoomRefresh;
+  assert.equal((await friendRoomStatus).roomCode, world.code,
+    'watchers should receive the friend room after a room join');
   const history = await guestHistory;
   assert.equal(history.length, 1, 'new room members should receive the bounded room chat history');
   assert.equal(history[0].text, 'Welcome to this room');
