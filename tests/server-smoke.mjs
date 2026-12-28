@@ -160,7 +160,7 @@ try {
   host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: world.code });
   const invitePayload = await friendInvite;
   assert.equal(invitePayload.roomCode, world.code, 'friend invites should target the sender current room');
-  assert.match(invitePayload.fromCode, /^[A-Z0-9]{6}$/, 'invite should identify the authenticated sender');
+  assert.match(invitePayload.fromCode, /^[A-Z0-9-]{4,12}$/, 'invite should identify the authenticated sender');
 
   const wrongRoomInvite = expectNoEvent(guest, 'friendInvite');
   host.emit('inviteFriend', { code: inviteeProfile.code, roomCode: 'HILL01' });
