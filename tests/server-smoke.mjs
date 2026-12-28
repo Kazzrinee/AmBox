@@ -87,6 +87,13 @@ try {
   assert.equal(roomList.find(room => room.code === world.code)?.players, 2,
     'full room should never exceed its configured player count');
 
+  const deniedUpdate = once(fullGuest, 'worldError');
+  fullGuest.emit('updateWorld', { code: world.code, name: 'Hijacked World' });
+  assert.match(await deniedUpdate, /pemilik akun/i, 'unauthenticated clients must not edit worlds');
+  const deniedDelete = once(fullGuest, 'worldError');
+  fullGuest.emit('deleteWorld', { code: world.code });
+  assert.match(await deniedDelete, /pemilik akun/i, 'unauthenticated clients must not delete worlds');
+
   guest.disconnect();
   sockets.splice(sockets.indexOf(guest), 1);
   const replacement = await connect(url); sockets.push(replacement);
