@@ -642,6 +642,15 @@ let dynamicWorldTime = 8.5;
 let dynamicWorldAccumulator = 0;
 let dynamicCityMaterials = [];
 let dynamicSkyMaterial = null;
+const DYNAMIC_WORLD_STOPS = Object.freeze([
+  Object.freeze({ t: 0, sky: 0x071326, haze: 0x182c45, low: 0x111b35, fog: 0x111a2b, sun: 0x8ba9e8, sunPower: 0.22, hemi: 0x33476b, ground: 0x111827, hemiPower: 0.35 }),
+  Object.freeze({ t: 5, sky: 0x4a6385, haze: 0xe9a77c, low: 0xf3b98b, fog: 0xb7a5a0, sun: 0xffb477, sunPower: 0.8, hemi: 0x8a9ab2, ground: 0x4b493d, hemiPower: 0.65 }),
+  Object.freeze({ t: 8, sky: 0x367fca, haze: 0x9bcaf0, low: 0xd8e8f3, fog: 0x9bcaf0, sun: 0xfff4df, sunPower: 2.3, hemi: 0xcde8ff, ground: 0x4a7a3a, hemiPower: 1.0 }),
+  Object.freeze({ t: 16, sky: 0x367fca, haze: 0x9bcaf0, low: 0xd8e8f3, fog: 0x9bcaf0, sun: 0xfff4df, sunPower: 2.3, hemi: 0xcde8ff, ground: 0x4a7a3a, hemiPower: 1.0 }),
+  Object.freeze({ t: 19, sky: 0x9b4d78, haze: 0xf08a5d, low: 0xffbd83, fog: 0xd17c75, sun: 0xffa45f, sunPower: 1.25, hemi: 0xffb37a, ground: 0x3a243b, hemiPower: 0.72 }),
+  Object.freeze({ t: 21, sky: 0x10172d, haze: 0x27334d, low: 0x20243a, fog: 0x182238, sun: 0x9aade0, sunPower: 0.32, hemi: 0x465779, ground: 0x171b2b, hemiPower: 0.4 }),
+  Object.freeze({ t: 24, sky: 0x071326, haze: 0x182c45, low: 0x111b35, fog: 0x111a2b, sun: 0x8ba9e8, sunPower: 0.22, hemi: 0x33476b, ground: 0x111827, hemiPower: 0.35 })
+]);
 const dynamicColorA = new THREE.Color();
 const dynamicColorB = new THREE.Color();
 const dynamicColorC = new THREE.Color();
@@ -996,15 +1005,7 @@ function updateDynamicWorld(dt, force = false) {
   if (!scene.fog) scene.fog = new THREE.Fog(0x9bcaf0, 120, 520);
   dynamicWorldTime = (dynamicWorldTime + elapsed * 0.04) % 24;
 
-  const stops = [
-    { t: 0, sky: 0x071326, haze: 0x182c45, low: 0x111b35, fog: 0x111a2b, sun: 0x8ba9e8, sunPower: 0.22, hemi: 0x33476b, ground: 0x111827, hemiPower: 0.35 },
-    { t: 5, sky: 0x4a6385, haze: 0xe9a77c, low: 0xf3b98b, fog: 0xb7a5a0, sun: 0xffb477, sunPower: 0.8, hemi: 0x8a9ab2, ground: 0x4b493d, hemiPower: 0.65 },
-    { t: 8, sky: 0x367fca, haze: 0x9bcaf0, low: 0xd8e8f3, fog: 0x9bcaf0, sun: 0xfff4df, sunPower: 2.3, hemi: 0xcde8ff, ground: 0x4a7a3a, hemiPower: 1.0 },
-    { t: 16, sky: 0x367fca, haze: 0x9bcaf0, low: 0xd8e8f3, fog: 0x9bcaf0, sun: 0xfff4df, sunPower: 2.3, hemi: 0xcde8ff, ground: 0x4a7a3a, hemiPower: 1.0 },
-    { t: 19, sky: 0x9b4d78, haze: 0xf08a5d, low: 0xffbd83, fog: 0xd17c75, sun: 0xffa45f, sunPower: 1.25, hemi: 0xffb37a, ground: 0x3a243b, hemiPower: 0.72 },
-    { t: 21, sky: 0x10172d, haze: 0x27334d, low: 0x20243a, fog: 0x182238, sun: 0x9aade0, sunPower: 0.32, hemi: 0x465779, ground: 0x171b2b, hemiPower: 0.4 },
-    { t: 24, sky: 0x071326, haze: 0x182c45, low: 0x111b35, fog: 0x111a2b, sun: 0x8ba9e8, sunPower: 0.22, hemi: 0x33476b, ground: 0x111827, hemiPower: 0.35 }
-  ];
+  const stops = DYNAMIC_WORLD_STOPS;
   let index = 0;
   while (index < stops.length - 2 && dynamicWorldTime > stops[index + 1].t) index++;
   const a = stops[index], b = stops[index + 1];
@@ -1016,7 +1017,9 @@ function updateDynamicWorld(dt, force = false) {
     return target.copy(dynamicColorA).lerp(dynamicColorB, blend);
   };
 
-  scene.background = color('sky', dynamicColorC).clone();
+  const skyColor = color('sky', dynamicColorC);
+  if (scene.background?.isColor) scene.background.copy(skyColor);
+  else scene.background = skyColor.clone();
   if (scene.fog) {
     scene.fog.color.copy(color('fog', dynamicColorC));
     scene.fog.near = 70 + Math.sin((dynamicWorldTime / 24) * Math.PI) * 50;
@@ -2716,6 +2719,15 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         grassCoast,
         railTraction,
         asphaltTraction
+      };
+    },
+    testDynamicWorldProfile() {
+      return {
+        frozen: Object.isFrozen(DYNAMIC_WORLD_STOPS) && DYNAMIC_WORLD_STOPS.every(Object.isFrozen),
+        count: DYNAMIC_WORLD_STOPS.length,
+        ordered: DYNAMIC_WORLD_STOPS.every((stop, index) => index === 0 || stop.t > DYNAMIC_WORLD_STOPS[index - 1].t),
+        firstTime: DYNAMIC_WORLD_STOPS[0].t,
+        lastTime: DYNAMIC_WORLD_STOPS[DYNAMIC_WORLD_STOPS.length - 1].t
       };
     },
     testGameUiRefreshCadence() {
