@@ -193,6 +193,17 @@ try {
     assert.equal(surfaceFx.slowAsphalt, 'none');
     assert.ok(surfaceFx.limits.particles <= 40 && surfaceFx.limits.tireMarks <= 64,
       'surface visual effects should stay within bounded particle and tire-mark pools');
+    const surfaceParticlePool = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleSurfaceParticlePooling());
+    assert.equal(surfaceParticlePool.pooledAfterExpiry, 2,
+      'expired surface particles should move into the reusable pool');
+    assert.equal(surfaceParticlePool.reusedMeshes, 2,
+      'new surface particles should reuse pooled meshes');
+    assert.equal(surfaceParticlePool.reusedVelocities, 2,
+      'new surface particles should reuse pooled velocity vectors');
+    assert.equal(surfaceParticlePool.activeCount, 2,
+      'recycled surface particles should return to the active list');
+    assert.equal(surfaceParticlePool.finite, true,
+      'recycled surface particle state should remain finite');
     const tireMarkPool = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleTireMarkPooling());
     assert.equal(tireMarkPool.pooledAfterExpiry, 2,
       'expired tire marks should move into the reusable pool');
