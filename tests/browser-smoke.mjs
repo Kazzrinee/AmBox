@@ -246,6 +246,7 @@ try {
     assert.equal(courierRun.cargoTransfersToReplacement, true, 'courier cargo should transfer when the player changes vehicles');
     assert.equal(courierRun.completed, true, 'courier contract should complete at the delivery point');
     assert.equal(courierRun.reward, courierRun.expectedReward, 'courier contract should award the base reward and time bonus exactly once');
+    assert.equal(courierRun.duplicateReward, 0, 'courier completion should not award the same contract twice');
     const vehicleBuilding = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleBuildingCollision());
     assert.equal(vehicleBuilding.cornerCollisionDetected, true,
       'vehicle should detect building collision on a diagonal approach');
@@ -628,6 +629,7 @@ try {
     assert.equal(courierRun.cargoTransfersToReplacement, true, mapId + ' courier package should transfer when changing vehicles');
     assert.equal(courierRun.completed, true, mapId + ' courier contract should finish at delivery');
     assert.equal(courierRun.reward, courierRun.expectedReward, mapId + ' courier contract should award the expected reward');
+    assert.equal(courierRun.duplicateReward, 0, 'courier completion should not award the same contract twice');
     const drivingTrialSystems = await page.evaluate(() => window.__AMBOX_TEST__.testDrivingTrialSystems());
     assert.equal(drivingTrialSystems.allMapsCovered, true, mapId + ' driving trial should include valid asphalt checkpoints on all three maps');
     assert.equal(drivingTrialSystems.activeMapId, mapId);
