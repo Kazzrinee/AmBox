@@ -1766,10 +1766,13 @@ function buildWorld() {
     buildRailwayMap();
   } else {
     buildDowntownMap();
-    buildDowntownTraffic();
-    buildDowntownPedestrians();
-    buildDowntownCrossingPedestrians();
   }
+
+  // Shared living-city simulation runs on every map, with lane layouts
+  // selected for each road network. Only Downtown owns signal-controlled crossings.
+  buildDowntownTraffic();
+  buildDowntownPedestrians();
+  if (mapId === 'downtown') buildDowntownCrossingPedestrians();
 
   // Awan map siang dan dunia dinamis.
   if ((worldConfig.theme === 'day' || worldConfig.theme === 'dynamic') && !isTouchDevice) {
@@ -2307,9 +2310,15 @@ function setTrafficCarInstances(car, index, transform, body, cabin, headlights, 
 }
 
 function buildDowntownTraffic() {
-  // Kapasitas mobile tetap kecil; arus dua sumbu berbagi empat InstancedMesh.
-  const verticalCount = isTouchDevice ? 2 : (gameSettings.quality === 'low' ? 3 : (gameSettings.quality === 'medium' ? 4 : 5));
-  const horizontalCount = isTouchDevice ? 1 : (gameSettings.quality === 'high' ? 2 : 1);
+  // One instanced traffic pool serves every map; Railway keeps vehicles on
+  // the east-west road so they never drive over the level-crossing rails.
+  const mapId = worldConfig.mapId || 'hillside';
+  const verticalCount = mapId === 'railway'
+    ? 0
+    : isTouchDevice ? 2 : (gameSettings.quality === 'low' ? 3 : (gameSettings.quality === 'medium' ? 4 : 5));
+  const horizontalCount = mapId === 'railway'
+    ? (isTouchDevice ? 1 : 2)
+    : isTouchDevice ? 1 : (gameSettings.quality === 'high' ? 2 : 1);
   const count = verticalCount + horizontalCount;
   const bodyGeometry = new THREE.BoxGeometry(1.9, 0.62, 4.0);
   const cabinGeometry = new THREE.BoxGeometry(1.52, 0.58, 2.0);
@@ -2446,7 +2455,7 @@ function updateAmbientTraffic(dt) {
   const { cars, body, cabin, headlights, taillights, transform } = ambientTraffic;
   const phase = downtownTrafficSignal
     ? DOWNTOWN_SIGNAL_PHASES[downtownTrafficSignal.phaseIndex]
-    : { axis: 'all', aspect: 'red' };
+    : { axis: 'all', aspect: 'green' };
 
   for (let i = 0; i < cars.length; i++) {
     const car = cars[i];
@@ -2495,15 +2504,24 @@ function buildDowntownPedestrians() {
   // Pejalan kaki ambient terpisah dari NPC combat/misi agar AI kota tidak
   // mengubah sistem gameplay yang sudah ada. Rig menjadi anak worldGroup
   // sehingga cleanup dunia menangani geometri dan materialnya.
-  const count = isTouchDevice ? 3 : (gameSettings.quality === 'low' ? 4 : 6);
-  const lanes = [
-    { axis: 'z', fixed: -9.2, start: -132, end: 132, direction: 1 },
-    { axis: 'z', fixed: 9.2, start: 132, end: -132, direction: -1 },
-    { axis: 'x', fixed: -9.2, start: -132, end: 132, direction: 1 },
-    { axis: 'x', fixed: 9.2, start: 132, end: -132, direction: -1 },
-    { axis: 'z', fixed: -9.2, start: -52, end: 52, direction: -1 },
-    { axis: 'x', fixed: 9.2, start: -52, end: 52, direction: 1 }
-  ];
+  const mapId = worldConfig.mapId || 'hillside';
+  const count = mapId === 'railway'
+    ? (isTouchDevice ? 2 : gameSettings.quality === 'low' ? 2 : 3)
+    : isTouchDevice ? 3 : (gameSettings.quality === 'low' ? 4 : 6);
+  const lanes = mapId === 'railway'
+    ? [
+        { axis: 'x', fixed: -9.2, start: -132, end: 132, direction: 1 },
+        { axis: 'x', fixed: 9.2, start: 132, end: -132, direction: -1 },
+        { axis: 'x', fixed: -9.2, start: -52, end: 52, direction: -1 }
+      ]
+    : [
+        { axis: 'z', fixed: -9.2, start: -132, end: 132, direction: 1 },
+        { axis: 'z', fixed: 9.2, start: 132, end: -132, direction: -1 },
+        { axis: 'x', fixed: -9.2, start: -132, end: 132, direction: 1 },
+        { axis: 'x', fixed: 9.2, start: 132, end: -132, direction: -1 },
+        { axis: 'z', fixed: -9.2, start: -52, end: 52, direction: -1 },
+        { axis: 'x', fixed: 9.2, start: -52, end: 52, direction: 1 }
+      ];
   const shirts = [0x477ca8, 0xb66b55, 0x648c68, 0xb69a52, 0x78679c, 0x65717d];
   const pedestrians = [];
 
@@ -2792,6 +2810,21 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const exitedState = exited && !downtownInteriorActive && !downtownInteriorGroup.visible;
       localRig.root.position.copy(original);
       return { works: enteredState && exitedState, enteredState, exitedState };
+    },
+    testLivingCityMapSystems() {
+      const cars = ambientTraffic?.cars || [];
+      const pedestrians = ambientPedestrians || [];
+      return {
+        mapId: worldConfig.mapId,
+        trafficCount: cars.length,
+        pedestrianCount: pedestrians.length,
+        trafficFinite: cars.every(car => [car.x, car.z, car.speed, car.cruiseSpeed].every(Number.isFinite)),
+        pedestrianFinite: pedestrians.every(person =>
+          [person.position, person.start, person.end, person.speed, person.rig?.root?.position.x, person.rig?.root?.position.z].every(Number.isFinite)
+        ),
+        signalControlled: !!downtownTrafficSignal,
+        railwayTrafficAvoidsTracks: worldConfig.mapId !== 'railway' || cars.every(car => car.axis === 'x' && Math.abs(Math.abs(car.z) - 3.5) < 0.01)
+      };
     },
     testDowntownBuildingCollision() {
       const sample = [

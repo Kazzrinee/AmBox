@@ -245,6 +245,13 @@ try {
     assert.equal(downtownInteriorAvailability.doorClear, true, 'Downtown entrance should remain clear');
     const downtownInteriorInteraction = await page.evaluate(() => window.__AMBOX_TEST__.testMapInteriorInteraction());
     assert.equal(downtownInteriorInteraction.works, true, 'Downtown interior should support enter and exit');
+    const downtownLivingCity = await page.evaluate(() => window.__AMBOX_TEST__.testLivingCityMapSystems());
+    assert.equal(downtownLivingCity.mapId, 'downtown');
+    assert.ok(downtownLivingCity.trafficCount >= 3, 'Downtown should retain its traffic budget');
+    assert.ok(downtownLivingCity.pedestrianCount >= 4, 'Downtown should retain its pedestrian budget');
+    assert.equal(downtownLivingCity.trafficFinite, true);
+    assert.equal(downtownLivingCity.pedestrianFinite, true);
+    assert.equal(downtownLivingCity.signalControlled, true, 'Downtown should retain its traffic signal system');
 
     const downtownBuildingCollision = await page.evaluate(() => window.__AMBOX_TEST__.testDowntownBuildingCollision());
     assert.equal(downtownBuildingCollision.blockedInside, true, 'building collision should block the building footprint');
@@ -424,6 +431,14 @@ try {
     const interaction = await page.evaluate(() => window.__AMBOX_TEST__.testMapInteriorInteraction());
     assert.equal(interaction.works, true, mapId + ' should support entering and exiting its interior');
     assert.deepEqual(pageErrors, [], mapId + ' should not produce uncaught page errors');
+    const livingCity = await page.evaluate(() => window.__AMBOX_TEST__.testLivingCityMapSystems());
+    assert.equal(livingCity.mapId, mapId, mapId + ' should report its active living-city profile');
+    assert.ok(livingCity.trafficCount > 0, mapId + ' should have ambient traffic');
+    assert.ok(livingCity.pedestrianCount > 0, mapId + ' should have ambient pedestrians');
+    assert.equal(livingCity.trafficFinite, true, mapId + ' traffic state should remain finite');
+    assert.equal(livingCity.pedestrianFinite, true, mapId + ' pedestrian state should remain finite');
+    assert.equal(livingCity.signalControlled, false, mapId + ' should not inherit Downtown-only traffic signals');
+    assert.equal(livingCity.railwayTrafficAvoidsTracks, true, mapId + ' traffic should stay off the railway tracks');
     await page.close();
   }
 
