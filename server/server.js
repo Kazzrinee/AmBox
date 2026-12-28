@@ -651,7 +651,7 @@ io.on('connection', (socket) => {
 
   on('fetchProfile', ({ username } = {}) => {
     const key = String(username || '').trim().toLowerCase();
-    if (players.get(socket.id)?.accountKey !== key || !hasProfile(key)) {
+    if (!isAuthenticatedPlayer(players.get(socket.id)) || players.get(socket.id)?.accountKey !== key || !hasProfile(key)) {
       return socket.emit('profileError', 'Silakan login untuk memuat profil');
     }
     emitProfile(key, 'profileLoaded');
@@ -832,7 +832,7 @@ io.on('connection', (socket) => {
     if (!worlds[c]) return;
     const me = players.get(socket.id);
     const world = worlds[c];
-    const ownsWorld = !!me?.accountKey && world.creatorAccountKey === me.accountKey;
+    const ownsWorld = isAuthenticatedPlayer(me) && world.creatorAccountKey === me.accountKey;
     if (!ownsWorld) {
       return socket.emit('worldError', 'Hanya pemilik akun pembuat dunia yang dapat menghapus dunia ini');
     }
