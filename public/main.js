@@ -1851,6 +1851,7 @@ function disposeWorldObjectResources(root) {
 
 function buildWorld() {
   if (!worldGroup) return;
+  resetDrivingTrialForWorldChange();
   downtownBuildingColliders = [];
   downtownInteriorColliders = [];
   downtownInteriorGroup = null;
@@ -3485,6 +3486,38 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       return {
         requiresVehicle: !offlineWithoutVehicleAccepted,
         offlineOnly: !onlineWithVehicleAccepted
+      };
+    },
+    testDrivingTrialWorldReset() {
+      const previousTrial = activeDrivingTrial;
+      const previousMarkerCount = drivingTrialMarkers.length;
+      let cancelled = false;
+      let clearedMarkers = false;
+      try {
+        clearDrivingTrialMarkers();
+        activeDrivingTrial = {
+          profile: getDrivingTrialProfile(worldConfig.mapId),
+          checkpointIndex: 1,
+          elapsed: 2.5,
+          status: 'active'
+        };
+        const marker = new THREE.Mesh(
+          new THREE.BoxGeometry(0.2, 0.2, 0.2),
+          new THREE.MeshBasicMaterial()
+        );
+        scene.add(marker);
+        drivingTrialMarkers.push(marker);
+        cancelled = resetDrivingTrialForWorldChange();
+        clearedMarkers = drivingTrialMarkers.length === 0 && marker.parent === null;
+      } finally {
+        clearDrivingTrialMarkers();
+        activeDrivingTrial = previousTrial;
+      }
+      return {
+        cancelled,
+        clearedMarkers,
+        clearsActiveRoute: activeDrivingTrial === previousTrial,
+        previousMarkerCount
       };
     },
     testDrivingTrialRun() {
@@ -6511,6 +6544,13 @@ function advanceDrivingTrialCheckpoint(trial, playerX, playerZ) {
 function clearDrivingTrialMarkers() {
   drivingTrialMarkers.forEach(marker => disposeTransientMesh(marker));
   drivingTrialMarkers = [];
+}
+
+function resetDrivingTrialForWorldChange() {
+  const hadActiveTrial = activeDrivingTrial?.status === 'active';
+  clearDrivingTrialMarkers();
+  activeDrivingTrial = null;
+  return hadActiveTrial;
 }
 
 function showDrivingTrialCheckpoint() {
