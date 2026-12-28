@@ -64,6 +64,16 @@ try {
 
   const host = await connect(url); sockets.push(host);
 
+  const rttAcknowledgement = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Timed out waiting for perfPing acknowledgement')), 5000);
+    host.emit('perfPing', { clientTime: Date.now() }, acknowledgement => {
+      clearTimeout(timer);
+      resolve(acknowledgement);
+    });
+  });
+  assert.equal(rttAcknowledgement?.ok, true, 'diagnostic RTT ping should receive an acknowledgement');
+  assert.equal(Number.isFinite(rttAcknowledgement.serverTime), true, 'RTT acknowledgement should include server time');
+
   const legacyLoaded = once(host, 'profileLoaded');
   host.emit('loginProfile', { username: 'Legacy', password: 'oldpass' });
   assert.equal((await legacyLoaded).username, 'Legacy', 'existing plaintext accounts should remain able to log in');
