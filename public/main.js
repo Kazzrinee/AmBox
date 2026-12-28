@@ -682,6 +682,61 @@ let lastShotTime = 0;
 
 let currentMission = null;
 let missionMarkers = [];
+let activeDrivingTrial = null;
+let drivingTrialMarkers = [];
+const DRIVING_TRIAL_RECORDS_KEY = 'ambox_driving_trial_records_v1';
+const DRIVING_TRIAL_PROFILES = Object.freeze({
+  hillside: Object.freeze({
+    id: 'hillside',
+    name: 'Hillside Ridge Run',
+    reward: 450,
+    radius: 5.5,
+    axis: 'z',
+    checkpoints: Object.freeze([
+      Object.freeze({ x: 0, z: -42 }),
+      Object.freeze({ x: 0, z: -84 }),
+      Object.freeze({ x: 0, z: -126 }),
+      Object.freeze({ x: 0, z: 0 })
+    ])
+  }),
+  railway: Object.freeze({
+    id: 'railway',
+    name: 'Railway Express',
+    reward: 500,
+    radius: 5.5,
+    axis: 'x',
+    checkpoints: Object.freeze([
+      Object.freeze({ x: -42, z: 0 }),
+      Object.freeze({ x: -84, z: 0 }),
+      Object.freeze({ x: -126, z: 0 }),
+      Object.freeze({ x: 0, z: 0 })
+    ])
+  }),
+  downtown: Object.freeze({
+    id: 'downtown',
+    name: 'Downtown Night Circuit',
+    reward: 550,
+    radius: 5.5,
+    axis: 'x',
+    checkpoints: Object.freeze([
+      Object.freeze({ x: 42, z: 0 }),
+      Object.freeze({ x: 84, z: 0 }),
+      Object.freeze({ x: 126, z: 0 }),
+      Object.freeze({ x: 0, z: 0 })
+    ])
+  })
+});
+let drivingTrialRecords = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(DRIVING_TRIAL_RECORDS_KEY) || '{}');
+    return Object.fromEntries(Object.entries(stored).filter(([mapId, value]) =>
+      Object.prototype.hasOwnProperty.call(DRIVING_TRIAL_PROFILES, mapId)
+      && Number.isFinite(value) && value > 0
+    ));
+  } catch {
+    return {};
+  }
+})();
 let keys = {};
 let vehicles = [];
 let ambientTraffic = null;
@@ -3368,6 +3423,90 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         const restored = getVehicleWorldCameraYaw(local, vehicle);
         return Math.abs(normalizeVehicleCameraYaw(restored - world)) < 0.000001;
       });
+    },
+    testDrivingTrialSystems() {
+      const mapIds = Object.keys(DRIVING_TRIAL_PROFILES);
+      const profiles = mapIds.map(mapId => {
+        const profile = getDrivingTrialProfile(mapId);
+        return {
+          mapId,
+          count: profile.checkpoints.length,
+          finite: profile.checkpoints.every(point => [point.x, point.z].every(Number.isFinite)),
+          allRoadWaypoints: profile.checkpoints.every(point =>
+            getVehicleSurfaceAt(point.x, point.z, mapId).id === 'asphalt'
+          )
+        };
+      });
+      const activeProfile = getDrivingTrialProfile(worldConfig.mapId);
+      const activeMapWaypointsClear = activeProfile.checkpoints.every(point =>
+        !isDowntownBuildingCollision(point.x, point.z, 1.2)
+      );
+      const progression = { profile: getDrivingTrialProfile('hillside'), checkpointIndex: 0 };
+      const missed = advanceDrivingTrialCheckpoint(progression, 500, 500);
+      const hits = progression.profile.checkpoints.map(point =>
+        advanceDrivingTrialCheckpoint(progression, point.x, point.z)
+      );
+      return {
+        mapIds,
+        allMapsCovered: mapIds.length === 3 && profiles.every(profile => profile.count === 4 && profile.finite && profile.allRoadWaypoints),
+        activeMapId: worldConfig.mapId,
+        activeMapWaypointsClear,
+        missedCheckpointIgnored: missed === false,
+        checkpointsAdvanceInOrder: hits.every(Boolean),
+        finalCheckpointCompletes: progression.checkpointIndex === progression.profile.checkpoints.length,
+        timeFormats: formatDrivingTrialTime(65.34) === '1:05.34'
+          && formatDrivingTrialTime(9.2) === '9.20'
+      };
+    },
+    testDrivingTrialRun() {
+      const profile = getDrivingTrialProfile(worldConfig.mapId);
+      const previousVehicle = inVehicle;
+      const previousTrial = activeDrivingTrial;
+      const previousMoney = money;
+      const previousRecords = { ...drivingTrialRecords };
+      const previousStorage = localStorage.getItem(DRIVING_TRIAL_RECORDS_KEY);
+      const fakeVehicle = { group: { position: new THREE.Vector3(0, 0, 0) } };
+      let started = false;
+      let completed = false;
+      let reward = 0;
+      let checkpointCount = 0;
+
+      try {
+        clearDrivingTrialMarkers();
+        activeDrivingTrial = null;
+        inVehicle = fakeVehicle;
+        mode = 'local';
+        started = startDrivingTrial();
+        if (started) {
+          for (const point of profile.checkpoints) {
+            fakeVehicle.group.position.set(point.x, 0, point.z);
+            updateDrivingTrial(0.25);
+            checkpointCount = activeDrivingTrial?.checkpointIndex ?? profile.checkpoints.length;
+          }
+          completed = activeDrivingTrial?.status === 'complete';
+          reward = money - previousMoney;
+        }
+      } finally {
+        clearDrivingTrialMarkers();
+        activeDrivingTrial = previousTrial;
+        inVehicle = previousVehicle;
+        money = previousMoney;
+        drivingTrialRecords = previousRecords;
+        try {
+          if (previousStorage === null) localStorage.removeItem(DRIVING_TRIAL_RECORDS_KEY);
+          else localStorage.setItem(DRIVING_TRIAL_RECORDS_KEY, previousStorage);
+        } catch {}
+        updateHUD();
+      }
+
+      return {
+        started,
+        completed,
+        checkpointCount,
+        reward,
+        expectedReward: profile.reward,
+        mapId: profile.id
+      };
     },
     testVehicleExitSafety() {
       const fakeVehicle = {
@@ -6308,6 +6447,143 @@ function checkMission() {
   }
 }
 
+function getDrivingTrialProfile(mapId = worldConfig.mapId) {
+  return DRIVING_TRIAL_PROFILES[mapId] || DRIVING_TRIAL_PROFILES.hillside;
+}
+
+function formatDrivingTrialTime(seconds) {
+  const safeSeconds = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+  const minutes = Math.floor(safeSeconds / 60);
+  const remainder = (safeSeconds % 60).toFixed(2).padStart(5, '0');
+  return minutes > 0 ? minutes + ':' + remainder : remainder;
+}
+
+function advanceDrivingTrialCheckpoint(trial, playerX, playerZ) {
+  if (!trial || trial.status !== 'active'
+    || ![playerX, playerZ].every(Number.isFinite)) return false;
+  const checkpoint = trial.profile?.checkpoints?.[trial.checkpointIndex];
+  if (!checkpoint) return false;
+  const distance = Math.hypot(playerX - checkpoint.x, playerZ - checkpoint.z);
+  if (distance > trial.profile.radius) return false;
+  trial.checkpointIndex += 1;
+  return true;
+}
+
+function clearDrivingTrialMarkers() {
+  drivingTrialMarkers.forEach(marker => disposeTransientMesh(marker));
+  drivingTrialMarkers = [];
+}
+
+function showDrivingTrialCheckpoint() {
+  clearDrivingTrialMarkers();
+  if (!activeDrivingTrial || activeDrivingTrial.status !== 'active') return;
+  const checkpoint = activeDrivingTrial.profile.checkpoints[activeDrivingTrial.checkpointIndex];
+  if (!checkpoint) return;
+
+  const ground = new THREE.Mesh(
+    new THREE.CylinderGeometry(5.1, 5.1, 0.12, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffc857, transparent: true, opacity: 0.28, depthWrite: false })
+  );
+  ground.position.set(checkpoint.x, 0.08, checkpoint.z);
+  ground.name = 'driving-trial-ground';
+  scene.add(ground);
+
+  const gate = new THREE.Mesh(
+    new THREE.TorusGeometry(4.5, 0.24, 8, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.95 })
+  );
+  gate.position.set(checkpoint.x, 3.4, checkpoint.z);
+  gate.rotation.y = activeDrivingTrial.profile.axis === 'x' ? Math.PI / 2 : 0;
+  gate.name = 'driving-trial-gate';
+  scene.add(gate);
+  drivingTrialMarkers.push(ground, gate);
+}
+
+function saveDrivingTrialRecord(mapId, elapsed) {
+  const previous = drivingTrialRecords[mapId];
+  const isRecord = !Number.isFinite(previous) || elapsed < previous;
+  if (isRecord) {
+    drivingTrialRecords[mapId] = elapsed;
+    try {
+      localStorage.setItem(DRIVING_TRIAL_RECORDS_KEY, JSON.stringify(drivingTrialRecords));
+    } catch {}
+  }
+  return {
+    isRecord,
+    bestTime: drivingTrialRecords[mapId]
+  };
+}
+
+function startDrivingTrial() {
+  if (!gameStarted || mode === 'online') {
+    showToast(mode === 'online'
+      ? 'Rute berkendara tersedia di mode offline'
+      : 'Mulai permainan terlebih dahulu');
+    return false;
+  }
+  if (!inVehicle) {
+    showToast('Masuk kendaraan untuk memulai rute');
+    return false;
+  }
+
+  clearDrivingTrialMarkers();
+  const profile = getDrivingTrialProfile();
+  activeDrivingTrial = {
+    profile,
+    checkpointIndex: 0,
+    elapsed: 0,
+    status: 'active',
+    startedAt: performance.now()
+  };
+  showDrivingTrialCheckpoint();
+  showToast(profile.name + ' dimulai — lewati 4 checkpoint');
+  updateHUD();
+  return true;
+}
+
+function cancelDrivingTrial() {
+  if (!activeDrivingTrial || activeDrivingTrial.status !== 'active') return false;
+  clearDrivingTrialMarkers();
+  activeDrivingTrial = null;
+  showToast('Rute berkendara dibatalkan');
+  updateHUD();
+  return true;
+}
+
+function completeDrivingTrial() {
+  if (!activeDrivingTrial || activeDrivingTrial.status !== 'active') return;
+  const trial = activeDrivingTrial;
+  const result = saveDrivingTrialRecord(trial.profile.id, trial.elapsed);
+  trial.status = 'complete';
+  trial.isRecord = result.isRecord;
+  trial.bestTime = result.bestTime;
+  clearDrivingTrialMarkers();
+  money += trial.profile.reward;
+  saveUserProgress();
+  showToast(
+    'Rute selesai: ' + formatDrivingTrialTime(trial.elapsed)
+    + (result.isRecord ? ' — rekor baru' : '')
+    + ' | +' + trial.profile.reward
+  );
+  updateHUD();
+}
+
+function updateDrivingTrial(dt) {
+  if (!activeDrivingTrial || activeDrivingTrial.status !== 'active') return;
+  if (!inVehicle?.group?.position || !Number.isFinite(dt) || dt <= 0) return;
+
+  activeDrivingTrial.elapsed += Math.min(dt, 0.05);
+  const position = inVehicle.group.position;
+  if (!advanceDrivingTrialCheckpoint(activeDrivingTrial, position.x, position.z)) return;
+
+  if (activeDrivingTrial.checkpointIndex >= activeDrivingTrial.profile.checkpoints.length) {
+    completeDrivingTrial();
+  } else {
+    showDrivingTrialCheckpoint();
+    updateHUD();
+  }
+}
+
 // ================= HUD & MINIMAP =================
 function updateHUD() {
   const w = getCurrentWeapon();
@@ -6359,14 +6635,30 @@ function updateHUD() {
 
   const missionBar = $('mission-bar');
   if (missionBar) {
-    if (currentMission) {
+    if (activeDrivingTrial?.status === 'active') {
+      const profile = activeDrivingTrial.profile;
+      const progress = activeDrivingTrial.checkpointIndex + 1;
+      const vehicleHint = inVehicle ? '' : ' | masuk kendaraan untuk lanjut';
+      missionBar.textContent = profile.name + ' | Checkpoint ' + progress + '/' + profile.checkpoints.length
+        + ' | ' + formatDrivingTrialTime(activeDrivingTrial.elapsed) + vehicleHint;
+    } else if (activeDrivingTrial?.status === 'complete') {
+      missionBar.textContent = activeDrivingTrial.profile.name + ' selesai | '
+        + formatDrivingTrialTime(activeDrivingTrial.elapsed)
+        + ' | Rekor: ' + formatDrivingTrialTime(activeDrivingTrial.bestTime);
+    } else if (currentMission) {
       let extra = '';
       if (currentMission.type === 'kill') extra = ` (${currentMission.kills || 0}/${currentMission.count})`;
       if (currentMission.type === 'barrels') extra = ` (${currentMission.barrelCount || 0}/${currentMission.count})`;
-      missionBar.textContent = `🎯 ${currentMission.name}${extra} (+$${currentMission.reward})`;
+      missionBar.textContent = `🎯 ${currentMission.name}${extra} (+${currentMission.reward})`;
     } else {
       missionBar.textContent = '✅ Semua misi selesai!';
     }
+  }
+
+  const drivingTrialButton = $('btn-driving-trial');
+  if (drivingTrialButton) {
+    drivingTrialButton.textContent = activeDrivingTrial?.status === 'active'
+      ? 'Batalkan Rute' : activeDrivingTrial?.status === 'complete' ? 'Ulangi Rute' : 'Rute';
   }
 
   const hint = $('hint');
@@ -7321,6 +7613,7 @@ function animate() {
   updatePickups(dt);
   updateWeatherFX(dt);
   checkMission();
+  updateDrivingTrial(dt);
   // DOM HUD and canvas minimap are presentation work, not simulation work.
   // Refresh at 10 Hz on both platforms instead of repainting every desktop frame.
   if (shouldRefreshGameUI(dt)) {
@@ -7454,6 +7747,10 @@ function setupUI() {
     if (gameStarted) setGamePaused(gameLoopRunning);
   });
   $('btn-pause')?.addEventListener('click', () => setGamePaused(gameLoopRunning));
+  $('btn-driving-trial')?.addEventListener('click', () => {
+    if (activeDrivingTrial?.status === 'active') cancelDrivingTrial();
+    else startDrivingTrial();
+  });
   $('btn-reset-settings')?.addEventListener('click', () => {
     gameSettings = { ...DEFAULT_SETTINGS };
     saveGameSettings();
