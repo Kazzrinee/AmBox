@@ -198,6 +198,15 @@ try {
       'longitudinal weight transfer should load front and rear suspension differently');
     assert.ok(vehiclePhysics.leftLoad < vehiclePhysics.rightLoad,
       'cornering should transfer suspension load between left and right wheels');
+    const proceduralSurfaces = await page.evaluate(() => window.__AMBOX_TEST__.testProceduralSurfaceLibrary());
+    assert.deepEqual(proceduralSurfaces.keys, ['asphalt', 'concrete', 'paintedMetal', 'foliage', 'wetAsphalt']);
+    assert.equal(proceduralSurfaces.shared, true, 'procedural surface materials should be centrally shared');
+    assert.equal(proceduralSurfaces.textureBacked, true, 'surface materials should reuse their roughness texture for subtle bump detail');
+    assert.deepEqual(proceduralSurfaces.textureSizes, Array(5).fill([64, 64]), 'surface maps should stay at a mobile-friendly 64px resolution');
+    assert.equal(proceduralSurfaces.repeatWrapping, true, 'procedural surface maps should tile');
+    assert.equal(proceduralSurfaces.wetPhysical, true, 'wet asphalt should use a physical clearcoat material');
+    assert.equal(proceduralSurfaces.glassTransparent, true, 'existing glass transparency should remain intact');
+
     const dynamicWorldProfile = await page.evaluate(() => window.__AMBOX_TEST__.testDynamicWorldProfile());
     assert.equal(dynamicWorldProfile.frozen, true, 'dynamic world lighting profiles should be immutable and shared');
     assert.equal(dynamicWorldProfile.count, 7, 'dynamic world should retain all seven day/night keyframes');
