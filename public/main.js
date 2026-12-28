@@ -2810,6 +2810,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         inputsCleared: Object.keys(keys).length === 0
           && joyVec.x === 0 && joyVec.y === 0
           && !mouseDown && !touchShoot && !adsActive
+          && lookDeltaX === 0 && lookDeltaY === 0
           && touchJoystickPointerId === null && touchLookPointerId === null
       };
     },
@@ -2820,6 +2821,8 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       mouseDown = true;
       touchShoot = true;
       adsActive = true;
+      lookDeltaX = 42;
+      lookDeltaY = -42;
       touchJoystickPointerId = 701;
       touchLookPointerId = 702;
       return true;
@@ -2831,6 +2834,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const clearedWhilePaused = Object.keys(keys).length === 0
         && joyVec.x === 0 && joyVec.y === 0
         && !mouseDown && !touchShoot && !adsActive
+        && lookDeltaX === 0 && lookDeltaY === 0
         && touchJoystickPointerId === null && touchLookPointerId === null;
       setGamePaused(false);
       return { available: true, clearedWhilePaused, resumed: gameLoopRunning };
@@ -3270,6 +3274,7 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const previousMouseDown = mouseDown;
       const previousTouchShoot = touchShoot;
       const previousAdsActive = adsActive;
+      const previousLookDelta = { x: lookDeltaX, y: lookDeltaY };
       const previousJoystickPointer = touchJoystickPointerId;
       const previousLookPointer = touchLookPointerId;
       const inputsCleared = () => Object.keys(keys).length === 0
@@ -3290,6 +3295,8 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         mouseDown = true;
         touchShoot = true;
         adsActive = true;
+        lookDeltaX = 15;
+        lookDeltaY = -15;
         touchJoystickPointerId = 101;
         touchLookPointerId = 102;
 
@@ -3302,6 +3309,8 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
         mouseDown = true;
         touchShoot = true;
         adsActive = true;
+        lookDeltaX = 25;
+        lookDeltaY = -25;
         touchJoystickPointerId = 103;
         touchLookPointerId = 104;
 
@@ -3325,6 +3334,8 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       mouseDown = previousMouseDown;
       touchShoot = previousTouchShoot;
       adsActive = previousAdsActive;
+      lookDeltaX = previousLookDelta.x;
+      lookDeltaY = previousLookDelta.y;
       touchJoystickPointerId = previousJoystickPointer;
       touchLookPointerId = previousLookPointer;
 
