@@ -9,18 +9,47 @@ const browser = await chromium.launch({
 async function openGame({ touch = false } = {}) {
   const page = await browser.newPage({ viewport: { width: touch ? 390 : 1365, height: touch ? 844 : 900 } });
   const pageErrors = [];
+  const consoleMessages = [];
+  const failedRequests = [];
   page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('console', message => {
+    const entry = { type: message.type(), text: message.text() };
+    if (entry.type === 'error' || entry.type === 'warning') consoleMessages.push(entry);
+  });
+  page.on('requestfailed', request => failedRequests.push({
+    url: request.url(),
+    error: request.failure()?.errorText || 'unknown'
+  }));
   if (touch) {
     await page.addInitScript(() => {
-      localStorage.removeItem('ambox_settings_v1');
+      try { localStorage.removeItem('ambox_settings_v1'); } catch {}
       Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 5 });
     });
   }
   const booted = page.waitForEvent('console', message =>
-    message.type() === 'log' && message.text().includes('Ambox v6 main.js loaded')
+    message.type() === 'log' && message.text().includes('Ambox v6 main.js loaded'),
+    { timeout: 30000 }
   );
   await page.goto('http://127.0.0.1:4173/?ambox-test=1', { waitUntil: 'domcontentloaded' });
-  await booted;
+  try {
+    await booted;
+  } catch (error) {
+    const documentState = await page.evaluate(() => ({
+      readyState: document.readyState,
+      title: document.title,
+      testHookAvailable: !!window.__AMBOX_TEST__,
+      bodyText: document.body?.innerText?.slice(0, 700) || '',
+      scripts: [...document.scripts].map(script => script.src || 'inline')
+    })).catch(e => ({ evaluationError: e.message }));
+    throw new Error([
+      'AmBox browser startup did not complete.',
+      'Page errors: ' + JSON.stringify(pageErrors),
+      'Console errors: ' + JSON.stringify(consoleMessages),
+      'Failed requests: ' + JSON.stringify(failedRequests),
+      'Document state: ' + JSON.stringify(documentState),
+      'Original error: ' + error.message
+    ].join('\n'));
+  }
   return { page, pageErrors };
 }
 
@@ -167,6 +196,16 @@ try {
       'vehicle should not cross a building wall');
     assert.equal(vehicleBuilding.finite, true,
       'vehicle building collision should keep finite coordinates');
+    const downtownVehicleLighting = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleLighting());
+    assert.ok(downtownVehicleLighting.vehicleCount >= 3, 'Downtown should create all player vehicle models');
+    assert.equal(downtownVehicleLighting.cockpitAssetsPresent, true, 'Downtown vehicles should include driver cockpits');
+    assert.equal(downtownVehicleLighting.lightAssetsPresent, true, 'Downtown vehicles should include all lamp assemblies');
+    assert.equal(downtownVehicleLighting.headlightMatchesTheme, true, 'Downtown headlight intensity should match night theme');
+    assert.ok(downtownVehicleLighting.nightAmount > 0.9, 'Downtown should use the night headlight profile');
+    assert.equal(downtownVehicleLighting.brakeLampBrightens, true, 'Downtown brake lamps should brighten under braking');
+    assert.equal(downtownVehicleLighting.reverseLampBrightens, true, 'Downtown reverse lamps should brighten while reversing');
+    assert.equal(await page.evaluate(() => window.__AMBOX_TEST__.testVehicleCameraYaw()), true,
+      'Downtown vehicle camera should preserve world-facing direction across mode switches');
     assert.equal(vehicleBuilding.sweptWallDetected, true,
       'fast vehicle movement should detect a thin wall between frames');
     assert.equal(vehicleBuilding.vehicleDoesNotTunnel, true,
@@ -507,6 +546,21 @@ try {
     assert.equal(mapCollision.sweptStartClear, true, mapId + ' should expose a safe approach to test a building collider');
     assert.equal(mapCollision.sweptMovementBlocked, true, mapId + ' swept movement should stop at a real building collider');
     assert.equal(mapCollision.sweptCameraClear, true, mapId + ' stopped first-person camera position should remain outside the collider');
+    const vehicleLighting = await page.evaluate(() => window.__AMBOX_TEST__.testVehicleLighting());
+    assert.ok(vehicleLighting.vehicleCount >= 3, mapId + ' should create player vehicles for all car models');
+    assert.equal(vehicleLighting.cockpitAssetsPresent, true, mapId + ' vehicles should include a driver cockpit');
+    assert.equal(vehicleLighting.lightAssetsPresent, true, mapId + ' vehicles should include headlights, brake and reverse lamps');
+    assert.equal(vehicleLighting.forwardBrake, true, 'forward braking should activate brake lights');
+    assert.equal(vehicleLighting.reverseBrake, true, 'braking out of reverse should activate brake lights');
+    assert.equal(vehicleLighting.reverseLamp, true, 'reverse movement should activate reverse lamps');
+    assert.equal(vehicleLighting.coastingNoBrake, true, 'coasting should not falsely illuminate brake or reverse lamps');
+    assert.equal(vehicleLighting.brakeLampBrightens, true, 'brake lamps should brighten while braking');
+    assert.equal(vehicleLighting.reverseLampBrightens, true, 'reverse lamps should brighten while reversing');
+    assert.equal(vehicleLighting.headlightMatchesTheme, true, mapId + ' headlights should match the selected world theme');
+    assert.equal(vehicleLighting.nightAmount > 0.9, mapId === 'downtown',
+      mapId + ' should use the correct day/night headlight profile');
+    assert.equal(await page.evaluate(() => window.__AMBOX_TEST__.testVehicleCameraYaw()), true,
+      'vehicle camera yaw should preserve world-facing direction when entering and leaving a car');
     const ambientEvent = await page.evaluate(() => window.__AMBOX_TEST__.testAmbientEvent());
     assert.equal(ambientEvent.built, true, mapId + ' should build its ambient event');
     assert.equal(ambientEvent.mapId, mapId);

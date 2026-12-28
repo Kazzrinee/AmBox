@@ -1262,6 +1262,7 @@ function createCarModel(type = 'e30', colorKey = 'white') {
       });
   const blackTrim = shared.gunGrip;
   const group = new THREE.Group();
+  const headlightBulbMaterials = [];
 
   if (type === 'e30') {
     // Body kotak khas 80-an
@@ -1301,6 +1302,7 @@ function createCarModel(type = 'e30', colorKey = 'white') {
     const hlGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.08, 12);
     hlGeo.rotateX(Math.PI / 2);
     const hlMat = new THREE.MeshStandardMaterial({ color: 0xffffea, emissive: 0xfff2b2, emissiveIntensity: 0.9 });
+    headlightBulbMaterials.push(hlMat);
     [-0.78, -0.56, 0.56, 0.78].forEach(x => {
       const hl = new THREE.Mesh(hlGeo, hlMat);
       hl.position.set(x, 0.82, 2.18);
@@ -1353,6 +1355,7 @@ function createCarModel(type = 'e30', colorKey = 'white') {
 
     // Lampu oval/tajam Supra
     const hlMat = new THREE.MeshStandardMaterial({ color: 0xfffbe6, emissive: 0xfff0a8, emissiveIntensity: 0.85 });
+    headlightBulbMaterials.push(hlMat);
     [-0.72, 0.72].forEach(x => {
       const housing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.16), paint);
       housing.position.set(x, 1.06, 2.14);
@@ -1408,6 +1411,7 @@ function createCarModel(type = 'e30', colorKey = 'white') {
     group.add(grille);
 
     const hlMat = new THREE.MeshStandardMaterial({ color: 0xfff6e0, emissive: 0xffe9b0, emissiveIntensity: 1.0 });
+    headlightBulbMaterials.push(hlMat);
     [-0.76, -0.58, 0.58, 0.76].forEach(x => {
       const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.09, 12), hlMat);
       hl.rotation.x = Math.PI / 2;
@@ -1420,6 +1424,67 @@ function createCarModel(type = 'e30', colorKey = 'white') {
     splitter.position.set(0, 0.4, 2.26);
     group.add(splitter);
   }
+
+  // Driver cockpit: low-profile dashboard and steering wheel visible from the seat camera.
+  const cockpitMaterial = new THREE.MeshStandardMaterial({
+    color: 0x17212b, roughness: 0.78, metalness: 0.12
+  });
+  const cockpitAccentMaterial = new THREE.MeshStandardMaterial({
+    color: 0x343d47, roughness: 0.48, metalness: 0.42, side: THREE.DoubleSide
+  });
+  const dashboard = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.18, 0.54), cockpitMaterial);
+  dashboard.name = 'vehicle-dashboard';
+  dashboard.position.set(0, 0.98, 0.9);
+  dashboard.castShadow = true;
+  group.add(dashboard);
+
+  const instrumentPod = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.13, 0.2), cockpitAccentMaterial);
+  instrumentPod.name = 'vehicle-instrument-pod';
+  instrumentPod.position.set(0.2, 1.11, 0.62);
+  group.add(instrumentPod);
+
+  const steeringWheel = new THREE.Group();
+  steeringWheel.name = 'vehicle-steering-wheel';
+  steeringWheel.position.set(0.32, 1.1, 0.56);
+  const steeringRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.29, 0.035, 8, 24),
+    cockpitAccentMaterial
+  );
+  steeringWheel.add(steeringRing);
+
+  const steeringHub = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.055, 0.07, 12),
+    cockpitAccentMaterial
+  );
+  steeringHub.rotation.x = Math.PI / 2;
+  steeringWheel.add(steeringHub);
+
+  const steeringSpoke = new THREE.Mesh(
+    new THREE.BoxGeometry(0.045, 0.25, 0.055),
+    cockpitAccentMaterial
+  );
+  steeringWheel.add(steeringSpoke);
+  group.add(steeringWheel);
+
+  const brakeLightMaterial = new THREE.MeshStandardMaterial({
+    color: 0x681318, emissive: 0xa20c14, emissiveIntensity: 0.3, roughness: 0.36
+  });
+  [-0.72, 0.72].forEach(x => {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.075), brakeLightMaterial);
+    lamp.name = 'vehicle-brake-light';
+    lamp.position.set(x, 0.9, -2.28);
+    group.add(lamp);
+  });
+
+  const reverseLightMaterial = new THREE.MeshStandardMaterial({
+    color: 0xdce7eb, emissive: 0xc8eaff, emissiveIntensity: 0.02, roughness: 0.32
+  });
+  [-0.27, 0.27].forEach(x => {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.105, 0.06), reverseLightMaterial);
+    lamp.name = 'vehicle-reverse-light';
+    lamp.position.set(x, 0.88, -2.29);
+    group.add(lamp);
+  });
 
   // Wheels (BBS/5-spoke + kaliper merah)
   const wheelGeo = new THREE.CylinderGeometry(0.39, 0.39, 0.28, 14);
@@ -1457,8 +1522,10 @@ function createCarModel(type = 'e30', colorKey = 'white') {
   group.add(headlight);
   group.add(headlight.target);
 
-  // Placeholder — kita hanya return { group, wheels }
-  return { group, wheels, paint };
+  return {
+    group, wheels, paint, headlight, headlightBulbMaterials,
+    brakeLightMaterial, reverseLightMaterial, steeringWheel, dashboard
+  };
 }
 
 // ================= 3D CHARACTER (JETT + ROLE) =================
@@ -3246,6 +3313,62 @@ if (new URLSearchParams(window.location.search).get('ambox-test') === '1') {
       const reverseLaunch = applyVehicleThrottle(reverseFromRest, -1, 0.1);
       return { forwardAfter, reverseAfter, reverseLaunch };
     },
+    testVehicleLighting() {
+      const forwardBrake = getVehicleLightState(12, -1);
+      const reverseBrake = getVehicleLightState(-8, 1);
+      const reversing = getVehicleLightState(-8, -1);
+      const coasting = getVehicleLightState(12, 0);
+      const first = vehicles[0];
+      let activeBrake = false;
+      let activeReverse = false;
+      if (first) {
+        const previousBraking = first.braking;
+        const previousReversing = first.reversing;
+        first.braking = true;
+        first.reversing = true;
+        updateVehicleLighting();
+        activeBrake = first.brakeLightMaterial?.emissiveIntensity >= 2.3;
+        activeReverse = first.reverseLightMaterial?.emissiveIntensity >= 1.4;
+        first.braking = previousBraking;
+        first.reversing = previousReversing;
+        updateVehicleLighting();
+      }
+      return {
+        vehicleCount: vehicles.length,
+        cockpitAssetsPresent: vehicles.length > 0 && vehicles.every(vehicle =>
+          vehicle.steeringWheel?.parent === vehicle.group
+          && vehicle.dashboard?.parent === vehicle.group
+        ),
+        lightAssetsPresent: vehicles.length > 0 && vehicles.every(vehicle =>
+          vehicle.headlight
+          && vehicle.headlightBulbMaterials?.length > 0
+          && vehicle.brakeLightMaterial
+          && vehicle.reverseLightMaterial
+        ),
+        forwardBrake: forwardBrake.braking && !forwardBrake.reversing,
+        reverseBrake: reverseBrake.braking && reverseBrake.reversing,
+        reverseLamp: reversing.reversing && !reversing.braking,
+        coastingNoBrake: !coasting.braking && !coasting.reversing,
+        brakeLampBrightens: activeBrake,
+        reverseLampBrightens: activeReverse,
+        headlightMatchesTheme: !!first && Math.abs(
+          first.headlight.intensity - first.headlightBaseIntensity * getVehicleNightAmount()
+        ) < 0.001,
+        nightAmount: getVehicleNightAmount()
+      };
+    },
+    testVehicleCameraYaw() {
+      const cases = [
+        { world: 1.2, vehicle: -0.8 },
+        { world: -2.7, vehicle: 2.1 },
+        { world: 3.12, vehicle: -3.05 }
+      ];
+      return cases.every(({ world, vehicle }) => {
+        const local = getVehicleLocalCameraYaw(world, vehicle);
+        const restored = getVehicleWorldCameraYaw(local, vehicle);
+        return Math.abs(normalizeVehicleCameraYaw(restored - world)) < 0.000001;
+      });
+    },
     testVehicleExitSafety() {
       const fakeVehicle = {
         group: new THREE.Group(),
@@ -4566,13 +4689,19 @@ function updateViewmodel(dt) {
 
 // ================= VEHICLES =================
 function createVehicle(x, z, carType = selectedCar, colorKey = selectedCarColor, yawRot = 0) {
-  const { group, wheels, paint } = createCarModel(carType, colorKey);
+  const {
+    group, wheels, paint, headlight, headlightBulbMaterials,
+    brakeLightMaterial, reverseLightMaterial, steeringWheel, dashboard
+  } = createCarModel(carType, colorKey);
   group.position.set(x, 0, z);
   group.rotation.y = yawRot;
   scene.add(group);
 
   const v = {
-    group, wheels, bodyMat: paint,
+    group, wheels, bodyMat: paint, headlight, headlightBulbMaterials,
+    brakeLightMaterial, reverseLightMaterial, steeringWheel, dashboard,
+    headlightBaseIntensity: carType === 'hellcat' ? 2 : 1.2,
+    braking: false, reversing: false,
     carType,
     speed: 0, maxSpeed: carType === 'hellcat' ? 34 : (carType === 'supra' ? 31 : 27),
     accel: carType === 'hellcat' ? 25 : (carType === 'supra' ? 22 : 19),
@@ -4624,9 +4753,22 @@ function resetModeSwitchInputs() {
   if (joystickKnob) joystickKnob.style.transform = 'translate(-50%, -50%)';
 }
 
+function normalizeVehicleCameraYaw(angle) {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+function getVehicleLocalCameraYaw(worldYaw, vehicleYaw) {
+  return normalizeVehicleCameraYaw(worldYaw - vehicleYaw);
+}
+
+function getVehicleWorldCameraYaw(localYaw, vehicleYaw) {
+  return normalizeVehicleCameraYaw(localYaw + vehicleYaw);
+}
+
 function enterVehicle(v) {
   if (!v || !v.group || !localRig || inVehicle) return false;
   resetModeSwitchInputs();
+  yaw = getVehicleLocalCameraYaw(yaw, v.group.rotation.y);
   inVehicle = v;
   v.occupied = true;
   localRig.root.visible = false;
@@ -4663,6 +4805,7 @@ function exitVehicle() {
   }
 
   resetModeSwitchInputs();
+  yaw = getVehicleWorldCameraYaw(yaw, v.group.rotation.y);
   localRig.root.position.set(exitPos.x, 0, exitPos.z);
   localRig.root.rotation.y = v.group.rotation.y;
   localRig.root.visible = true;
@@ -4672,6 +4815,8 @@ function exitVehicle() {
   v.occupied = false;
   v.speed = 0;
   v.lateralSpeed = 0;
+  v.braking = false;
+  v.reversing = false;
   inVehicle = null;
   showToast('Keluar dari kendaraan');
   updateHUD();
@@ -4706,6 +4851,47 @@ function getVehicleSurfaceAt(x, z, mapId = worldConfig.mapId || 'hillside') {
   if (mapId === 'downtown') return VEHICLE_SURFACES.concrete;
   if (mapId === 'railway') return VEHICLE_SURFACES.gravel;
   return VEHICLE_SURFACES.grass;
+}
+
+function getVehicleLightState(speed, throttle) {
+  if (!Number.isFinite(speed) || !Number.isFinite(throttle)) {
+    return { braking: false, reversing: false };
+  }
+  const moving = Math.abs(speed) > 0.25;
+  return {
+    braking: moving && speed * throttle < -0.02,
+    reversing: speed < -0.4
+  };
+}
+
+function getVehicleNightAmount() {
+  if (worldConfig.theme === 'night') return 1;
+  if (worldConfig.theme === 'day') return 0.06;
+  if (worldConfig.theme === 'dynamic') {
+    return Math.max(
+      1 - THREE.MathUtils.smoothstep(dynamicWorldTime, 5, 8),
+      THREE.MathUtils.smoothstep(dynamicWorldTime, 18, 22)
+    );
+  }
+  return worldConfig.theme === 'sunset' ? 0.38 : 0.2;
+}
+
+function updateVehicleLighting() {
+  const nightAmount = getVehicleNightAmount();
+  for (const vehicle of vehicles) {
+    if (vehicle.headlight) {
+      vehicle.headlight.intensity = vehicle.headlightBaseIntensity * nightAmount;
+    }
+    for (const material of vehicle.headlightBulbMaterials || []) {
+      material.emissiveIntensity = 0.12 + nightAmount * 1.15;
+    }
+    if (vehicle.brakeLightMaterial) {
+      vehicle.brakeLightMaterial.emissiveIntensity = vehicle.braking ? 2.4 : 0.3;
+    }
+    if (vehicle.reverseLightMaterial) {
+      vehicle.reverseLightMaterial.emissiveIntensity = vehicle.reversing ? 1.45 : 0.02;
+    }
+  }
 }
 
 function applyVehicleThrottle(v, throttle, dt, surface = VEHICLE_SURFACES.asphalt) {
@@ -5092,11 +5278,15 @@ function updateVehicle(dt) {
   v.surfaceId = surface.id;
   const previousSpeed = v.speed;
   applyVehicleThrottle(v, fwd, dt, surface);
+  const vehicleLights = getVehicleLightState(v.speed, fwd);
+  v.braking = vehicleLights.braking;
+  v.reversing = vehicleLights.reversing;
   v.longitudinalAcceleration = dt > 0.0001
     ? clamp((v.speed - previousSpeed) / dt, -35, 35)
     : 0;
 
   v.steer = THREE.MathUtils.lerp(v.steer, steerIn, Math.min(1, dt * 10));
+  if (v.steeringWheel) v.steeringWheel.rotation.z = -v.steer * 0.58;
 
   if (Math.abs(v.speed) > 0.4) {
     const dir = v.speed > 0 ? 1 : -1;
@@ -5154,7 +5344,7 @@ function updateVehicle(dt) {
   vehicleSeatOffsetScratch.set(0.32, 1.38, 0.15).applyQuaternion(v.group.quaternion);
   camera.position.copy(v.group.position).add(vehicleSeatOffsetScratch);
   camera.rotation.order = 'YXZ';
-  camera.rotation.y = yaw;
+  camera.rotation.y = getVehicleWorldCameraYaw(yaw, v.group.rotation.y);
   camera.rotation.x = pitch;
   camera.rotation.z = 0;
 
@@ -5165,7 +5355,7 @@ function updateVehicle(dt) {
   if (mode === 'online' && socket && socket.connected) {
     socket.emit('move', {
       x: v.group.position.x, y: v.group.position.y, z: v.group.position.z,
-      yaw: v.group.rotation.y + yaw, inVehicle: true, carModel: v.carType
+      yaw: getVehicleWorldCameraYaw(yaw, v.group.rotation.y), inVehicle: true, carModel: v.carType
     });
   }
 }
@@ -7120,6 +7310,7 @@ function animate() {
   updateDowntownPedestrians(dt);
   updateAmbientEvent(dt);
   updateDynamicWorld(dt);
+  updateVehicleLighting();
   updateViewmodel(dt);
   updateRemotePlayers(dt);
   updateNPCs(dt);
